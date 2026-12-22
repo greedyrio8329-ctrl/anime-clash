@@ -16,6 +16,12 @@ Tenka's `starmine` and `finale` contain staged hits and effects that are current
 would change Tenka's combat behaviour (extra hits, timing, and damage), so it was deliberately left out of
 Milestone 3.1. The decision was to keep existing Tenka and Sumi behaviour unchanged.
 
+## Groundwork completed
+
+The character validator now checks sequence IDs, positive lengths, chronological step ordering, timestamp bounds, move durations, and basic hit-presentation data. Existing Tenka and Sumi timelines are covered by `tests/sequences.test.ts`.
+
+This is validation only. It does not execute any sequence, apply the sequence's staged damage, or change the existing moves.
+
 ## What is needed to close it
 1. A sequence runner that executes `SeqOp` steps on the simulation clock, so it stays deterministic.
 2. Decision per sequence: whether its hits are real combat (needs balance review) or presentation only.
