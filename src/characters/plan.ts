@@ -1,5 +1,5 @@
 /**
- * The planned twelve-fighter roster. Pure data: no art, no simulation, no imports.
+ * The current fourteen-entry plan: four original fighters and ten locked franchise entries. Metadata only.
  *
  * A planned fighter is shown on the select screen as a locked slot until it is playable. It becomes playable
  * only when all of these are true: its definition exists in `roster` (src/characters/index.ts), its art
