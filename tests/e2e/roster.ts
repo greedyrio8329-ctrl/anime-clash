@@ -50,10 +50,10 @@ async function main(): Promise<void> {
         playable: document.querySelectorAll('.sel-grid .card:not(.locked):not(.random)').length,
         random: document.querySelectorAll('.sel-grid .card.random').length,
       }))()`)) as { all: number; locked: number; lockedDisabled: number; playable: number; random: number };
-      check(counts.playable === 2, `${w}x${h}: two playable fighters (${counts.playable})`);
+      check(counts.playable === 4, `${w}x${h}: four playable fighters (${counts.playable})`);
       check(counts.locked === 10, `${w}x${h}: ten locked planned slots (${counts.locked})`);
       check(counts.lockedDisabled === 10, `${w}x${h}: every locked slot is aria-disabled (${counts.lockedDisabled})`);
-      check(counts.random === 1 && counts.all === 13, `${w}x${h}: thirteen cards in total with RANDOM (${counts.all})`);
+      check(counts.random === 1 && counts.all === 15, `${w}x${h}: fifteen cards in total with RANDOM (${counts.all})`);
 
       // Mouse: clicking a locked card must not start a match.
       // force: Playwright refuses to click aria-disabled elements, so force the pointer click at the card and check the app ignores it.
@@ -68,8 +68,8 @@ async function main(): Promise<void> {
       // Reset the cursor by hovering (focus only). A click would confirm the card in this phase.
       await page.hover('.sel-grid .card >> nth=0');
       const phaseBefore = (await page.evaluate(HEADER)) as string;
-      await page.keyboard.press('ArrowRight');
-      await page.keyboard.press('ArrowRight');
+      // Four playable originals come first (Tenka, Sumi, Ondine, Oren), so the first locked slot is the fifth card.
+      for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
       const focused = (await page.evaluate(FOCUSED)) as string;
       check(focused !== null && focused.includes('Goku'), `${w}x${h}: arrow keys reach the first locked slot (${focused?.slice(0, 20)})`);
       await page.keyboard.press('Enter');

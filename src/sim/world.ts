@@ -10,8 +10,10 @@ import { Btn, TPS, type CharacterDef, type Cue, type HitDef, type HitWindow, typ
 export const STAGE_HALF = 230;
 export const DEPTH_MAX = 46;
 const BODY_DEPTH = 30;
-/** Spacing between victims pulled by one attack: one body width plus a margin, so they stack without overlapping. */
-const PULL_STACK = 36;
+/** Spacing between victims pulled by one attack: wider than the widest body (42), so they stack without overlapping. */
+const PULL_STACK = 48;
+/** Half the depth gap between the two pull lanes. */
+const PULL_LANE = 16;
 /** Teams hold 1 to MAX_SIDE fighters. Fighter ids are indices into `World.f`. */
 export const MAX_SIDE = 6;
 /** Ids live in a 16-slot space in `doneWindows` so one attack can hit several victims once each. */
@@ -86,6 +88,10 @@ export interface Fighter {
   pullFrom: number;
   pullStop: number;
   pullSpeed: number;
+  /** Depth lane a pulled fighter is drawn into (two lanes per column, so a queue fits on the stage). */
+  pullZ: number;
+  /** Hits this fighter can still absorb during its move's armour window. */
+  armorLeft: number;
 }
 
 /** Surge lasts six seconds, adds 20% damage and makes pulls 50% stronger. */
@@ -144,7 +150,7 @@ export function makeFighter(side: 0 | 1, def: CharacterDef, index: number = side
     launched: false, bounced: false, inv: 0, moveInv: false, hitsTaken: 0, hitsTakenT: 0, fuses: 0,
     contact: false, victimHit: false, doneWindows: new Set(), prev: 0, buf: {}, holdFwd: false, holdBack: false,
     walkDir: 0, slow: 1, lastHitT: -999, hitClip: 'hurtHigh', flashed: false,
-    gauge: 0, surgeT: 0, pullFrom: -1, pullStop: 0, pullSpeed: 0,
+    gauge: 0, surgeT: 0, pullFrom: -1, pullStop: 0, pullSpeed: 0, pullZ: 0, armorLeft: 0,
   };
 }
 
@@ -307,6 +313,7 @@ function startMove(w: World, f: Fighter, m: MoveDef, consume: string | null): vo
   }
   f.state = 'attack';
   f.move = m;
+  f.armorLeft = m.armor ? m.armor[2] : 0;
   f.mt = 0;
   f.drag = 1;
   f.grav = 1;
@@ -424,6 +431,16 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
   }
   gainGauge(att, 'onHit');
   gainGauge(vic, 'onHurt');
+  // Armour (Stone Stance): inside its window the hit lands and deals damage, but the fighter neither staggers nor
+  // leaves the move. Each armoured hit uses up one of the move's absorb count.
+  const armour = vic.move?.armor;
+  if (vic.state === 'attack' && armour && vic.mt >= armour[0] && vic.mt <= armour[1] && vic.armorLeft > 0) {
+    vic.armorLeft--;
+    w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg, blocked: false, combo: 0, x: c.x, z: c.z, move: moveKind });
+    w.events.push({ t: 'sfx', id: 'stone.plant' });
+    fxAt(w, vic, 'guard', 0, 60);
+    return;
+  }
   const airHit = vic.state === 'air' || vic.launched;
   if (h.pull && !airHit) {
     // A pull draws the grounded victim in. It is not a knockback, so it keeps the hit's stun but no launch.
@@ -436,10 +453,12 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
     vic.vx = toward * h.pull.speed * (att.surgeT > 0 ? SURGE_PULL : 1);
     vic.move = null;
     vic.pullFrom = att.index;
-    // Victims pulled by the same attack queue up: each one already pulled stops one body-width further out.
+    // Victims pulled by the same attack queue up: they share a column, one on each depth lane, and each column
+    // stops one body-width further out. Lanes sit 32 apart, so bodies on different lanes do not collide.
     let queued = 0;
     for (const o of w.f) if (o !== vic && o.pullFrom === att.index && o.pullStop > 0 && o.state === 'hit') queued++;
-    vic.pullStop = h.pull.stop + queued * PULL_STACK;
+    vic.pullStop = h.pull.stop + Math.floor(queued / 2) * PULL_STACK;
+    vic.pullZ = att.z + (queued % 2 ? PULL_LANE : -PULL_LANE);
     vic.pullSpeed = vic.vx ? Math.abs(vic.vx) : 0;
   } else if (h.launch || airHit) {
     const v = airHit && h.air ? h.air : (h.launch ?? [h.push * 0.5, 4]);
@@ -855,6 +874,8 @@ export function step(w: World, input: readonly number[]): Event[] {
           // Hold the pull speed until the stop distance, so the victim is drawn in rather than stalling on drag.
           f.vx = -Math.sign(d) * f.pullSpeed;
         }
+        const dz = f.pullZ - f.z;
+        f.z += Math.sign(dz) * Math.min(Math.abs(dz), 1.5);
       }
     }
     f.y += f.vy;

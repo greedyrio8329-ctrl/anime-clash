@@ -114,6 +114,26 @@ const tick: Recipe = (ctx, out, t) => {
 const stamp: Recipe = (ctx, out, t) => {
   thud(ctx, out, t);
 };
+/** Metal bite of a boathook: a short bright ring with a click. */
+const hookTing: Recipe = (ctx, out, t) => {
+  sfx.tone(ctx, out, t, 0.35, 2100, 1500, 0.14, 'triangle');
+  sfx.noise(ctx, out, t, 0.04, 'highpass', 4000, 7000, 0.3, 1);
+};
+/** Rope under load: a rising creak and a whip-crack at the end of the line. */
+const ropeWhip: Recipe = (ctx, out, t) => {
+  sfx.tone(ctx, out, t, 0.25, 240, 520, 0.12, 'sawtooth');
+  sfx.noise(ctx, out, t + 0.18, 0.07, 'highpass', 2500, 6000, 0.35, 1);
+};
+/** Water pulled and sloshing: a wet sweep that falls in pitch. */
+const tideWash: Recipe = (ctx, out, t) => {
+  sfx.noise(ctx, out, t, 0.45, 'bandpass', 1400, 280, 0.4, 0.9);
+  sfx.tone(ctx, out, t, 0.4, 320, 120, 0.08, 'sine');
+};
+/** Stone: a low, gritty thud. */
+const stoneThud: Recipe = (ctx, out, t) => {
+  sfx.tone(ctx, out, t, 0.3, 110, 36, 1, 'sine');
+  sfx.noise(ctx, out, t, 0.2, 'lowpass', 600, 90, 0.7, 0.8);
+};
 
 let sfx: Sfx = new Sfx();
 
@@ -127,6 +147,10 @@ function recipe(id: string): Recipe {
   if (id === 'fuse') return tick;
   if (id.startsWith('stamp')) return stamp;
   if (id === 'grab') return thud;
+  if (id.startsWith('hook')) return hookTing;
+  if (id.startsWith('rope')) return ropeWhip;
+  if (id.startsWith('tide')) return tideWash;
+  if (id.startsWith('stone') || id === 'quake') return stoneThud;
   return whoosh;
 }
 

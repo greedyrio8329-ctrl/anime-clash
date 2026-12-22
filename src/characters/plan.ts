@@ -28,6 +28,8 @@ export interface PlannedFighter {
 export const ROSTER_PLAN: readonly PlannedFighter[] = [
   { id: 'tenka', name: 'Tenka Tamaya', franchise: 'Original', rights: 'original', batch: 0 },
   { id: 'sumi', name: 'Sumi Hayasaka', franchise: 'Original', rights: 'original', batch: 0 },
+  { id: 'ondine', name: 'Ondine Marr', franchise: 'Original', rights: 'original', batch: 0 },
+  { id: 'oren', name: 'Oren Pell', franchise: 'Original', rights: 'original', batch: 0 },
   { id: 'goku', name: 'Goku', franchise: 'Dragon Ball', rights: 'unlicensed', batch: 1 },
   { id: 'vegeta', name: 'Vegeta', franchise: 'Dragon Ball', rights: 'unlicensed', batch: 1 },
   { id: 'garp', name: 'Monkey D. Garp', franchise: 'One Piece', rights: 'unlicensed', batch: 2 },

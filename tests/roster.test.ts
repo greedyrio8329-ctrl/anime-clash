@@ -9,8 +9,8 @@ const root = join(import.meta.dirname, '..');
 
 describe('planned roster', () => {
   it('has twelve distinct fighters with the specified names and franchises', () => {
-    expect(ROSTER_PLAN.length).toBe(12);
-    expect(new Set(ROSTER_PLAN.map((p) => p.id)).size).toBe(12);
+    expect(ROSTER_PLAN.length).toBe(14);
+    expect(new Set(ROSTER_PLAN.map((p) => p.id)).size).toBe(14);
     const names = ROSTER_PLAN.map((p) => p.name);
     for (const n of [
       'Goku', 'Vegeta', 'Monkey D. Garp', 'Edward Newgate (Whitebeard)', 'Naruto Uzumaki', 'Sasuke Uchiha',
@@ -25,7 +25,7 @@ describe('planned roster', () => {
       expect(ROSTER_PLAN.filter((p) => p.batch === b).length).toBe(2);
     }
     const originals = ROSTER_PLAN.filter((p) => p.rights === 'original');
-    expect(originals.map((p) => p.id).sort()).toEqual(['sumi', 'tenka']);
+    expect(originals.map((p) => p.id).sort()).toEqual(['ondine', 'oren', 'sumi', 'tenka']);
     expect(originals.every((p) => p.batch === 0)).toBe(true);
   });
 
@@ -65,7 +65,7 @@ describe('playable roster against the plan', () => {
   it('locked slots are exactly the planned fighters that are not playable', () => {
     const playable = new Set(roster.map((d) => d.id));
     const locked = lockedSlots(playable);
-    expect(locked.length + playable.size).toBe(12);
+    expect(locked.length + playable.size).toBe(14);
     for (const l of locked) expect(playable.has(l.id)).toBe(false);
     expect(locked.map((l) => l.id)).toEqual(expect.arrayContaining(['goku', 'vegeta', 'gon', 'netero']));
   });

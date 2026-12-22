@@ -4,7 +4,7 @@ import { FX } from '../../src/fx/catalog.ts';
 /** Clip ids per sprite sheet, read from the baked metadata (written by npm run assets). */
 export async function clipsOf(): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
-  for (const id of ['tenka', 'sumi', 'fx', 'stage']) {
+  for (const id of ['tenka', 'sumi', 'ondine', 'oren', 'fx', 'stage']) {
     const meta = JSON.parse(await readFile(new URL(`../../public/generated/${id}.json`, import.meta.url), 'utf8')) as { clips: Record<string, unknown> };
     out[id] = Object.keys(meta.clips);
   }

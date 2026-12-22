@@ -9,7 +9,7 @@ const dir = new URL('../public/generated/', import.meta.url);
 const hasAssets = existsSync(new URL('tenka.json', dir));
 
 describe.skipIf(!hasAssets)('baked atlases', () => {
-  for (const id of ['tenka', 'sumi', 'fx', 'stage']) {
+  for (const id of ['tenka', 'sumi', 'ondine', 'oren', 'fx', 'stage']) {
     it(`${id}: planes match the metadata and every clip plays`, () => {
       const meta = JSON.parse(readFileSync(new URL(`${id}.json`, dir), 'utf8'));
       const raw = gunzipSync(readFileSync(new URL(`${id}.atlas`, dir)));
@@ -25,7 +25,7 @@ describe.skipIf(!hasAssets)('baked atlases', () => {
     });
   }
   it('move clips are as long as their move (fighters)', async () => {
-    for (const id of ['tenka', 'sumi']) {
+    for (const id of ['tenka', 'sumi', 'ondine', 'oren']) {
       const meta = JSON.parse(readFileSync(new URL(`${id}.json`, dir), 'utf8'));
       expect(meta.clips.idle.len).toBeGreaterThan(0);
     }

@@ -66,9 +66,10 @@ describe('pull hits', () => {
     attacker.mt = 0;
     run(w, 30);
     const [v1, v2] = [w.f[1]!, w.f[2]!];
-    // The nearer victim stops at the stop distance; the second queues one body-width behind it, not on top of it.
+    // Two victims in one column: both stop at the stop distance, on opposite depth lanes 32 apart (no overlap).
     expect(v1.x - attacker.x).toBeCloseTo(40, 5);
-    expect(v2.x - v1.x).toBeCloseTo(36, 5);
+    expect(v2.x - attacker.x).toBeCloseTo(40, 5);
+    expect(Math.abs(v2.z - v1.z)).toBeCloseTo(32, 5);
   });
 
   it('does not pull an airborne victim', () => {

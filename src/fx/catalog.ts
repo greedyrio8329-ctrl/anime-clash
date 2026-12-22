@@ -43,4 +43,7 @@ export const FX: Record<string, FxEntry> = {
   seal: { clip: 'seal' },
   stroke: { clip: 'stroke', loop: true },
   shell: { clip: 'shell', loop: true },
+  // Batch A (Ondine, Oren). These reuse shared drawings in another colour family; they are not bespoke art yet.
+  quake: { clip: 'quake' },
+  rope: { clip: 'jet', fam: 3, scale: 0.7 },
 };
