@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+
+# Baked from tools/bake by `npm run assets` - never edit or commit by hand.
+public/generated/
+
+# Local test output
+tests/e2e/output/
