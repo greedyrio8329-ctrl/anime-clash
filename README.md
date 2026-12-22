@@ -57,6 +57,7 @@ npm ci
 | `npm run test:e2e` | Basic browser smoke test. |
 | `npm run test:e2e:team` | Browser test for 6v6 creation, fighter switching and simulation. |
 | `npm run test:e2e:roster` | Browser test for playable and locked character-select entries. |
+| `npm run test:e2e:layout` | Responsive 1v1/6v6 HUD and battlefield layout checks. |
 | `npm run test:e2e:aftermath` | Browser test for effect budgets and a controlled ultimate fixture. |
 | `npm run bench` | Runs the simulation benchmark. |
 
