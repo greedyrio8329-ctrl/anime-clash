@@ -81,7 +81,7 @@ export interface Shot {
 
 export type Event =
   | { t: 'fx'; id: string; x: number; y: number; z: number; facing: 1 | -1; by: 0 | 1 }
-  | { t: 'sfx'; id: string }
+  | { t: 'sfx'; id: string; by?: 0 | 1 }
   | { t: 'shake'; power: number }
   | { t: 'hit'; by: 0 | 1; victim: 0 | 1; strength: string; dmg: number; blocked: boolean; combo: number }
   | { t: 'clash'; x: number; y: number; z: number }
@@ -319,11 +319,11 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
     vic.ct = 0;
   } else {
     vic.state = 'hit';
-    vic.timer = h.stun;
+    vic.timer = Math.max(1, Math.round(h.stun * vic.def.reaction.stun));
     vic.hitClip = h.react === 'low' ? 'hurtLow' : h.react === 'heavy' ? 'hurtHeavy' : 'hurtHigh';
     vic.clip = vic.hitClip;
     vic.ct = 0;
-    vic.vx = away * h.push * 0.5;
+    vic.vx = away * h.push * 0.5 * vic.def.reaction.push;
     vic.move = null;
   }
   vic.lastHitT = w.tick;
@@ -332,7 +332,7 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
   const sx = vic.x + 0.1 * vic.def.stats.width * away * 0;
   w.events.push({ t: 'fx', id: h.fx, x: c.x || sx, y: c.y, z: c.z, facing: att.facing, by: att.side });
   w.events.push({ t: 'fx', id: 'spark', x: c.x || sx, y: c.y, z: c.z, facing: att.facing, by: att.side });
-  w.events.push({ t: 'sfx', id: `hit.${h.strength}` });
+  w.events.push({ t: 'sfx', id: `hit.${h.strength}`, by: att.side });
   w.events.push({ t: 'shake', power: { light: 1, medium: 2, heavy: 3, massive: 5 }[h.strength] ?? 2 });
   w.events.push({ t: 'hit', by: att.side, victim: vic.side, strength: h.strength, dmg, blocked: false, combo: vic.hitsTaken });
   void mutual;
@@ -405,7 +405,7 @@ function spawnShot(w: World, f: Fighter, name: string, def: ProjectileDef, x: nu
 function runCue(w: World, f: Fighter, c: Cue): void {
   switch (c.do) {
     case 'fx': fxAt(w, f, c.id, c.x ?? 0, c.y ?? (c.socket ? 60 : 0)); break;
-    case 'sfx': w.events.push({ t: 'sfx', id: c.id }); break;
+    case 'sfx': w.events.push({ t: 'sfx', id: c.id, by: f.side }); break;
     case 'shake': w.events.push({ t: 'shake', power: c.power }); break;
     case 'shot': break;
     case 'hook': hook(w, f, c.id); break;

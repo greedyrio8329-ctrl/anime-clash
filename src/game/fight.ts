@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import type { LoadedAtlas } from '../anim/atlas.ts';
 import { clipOf } from '../anim/clip.ts';
 import { audio } from '../audio/sfx.ts';
-import { character } from '../characters/index.ts';
+import { character, resolveSfx } from '../characters/index.ts';
 import { Effects } from '../fx/director.ts';
 import { Keyboard } from '../input/keyboard.ts';
 import type { InputSource } from '../input/source.ts';
@@ -22,9 +22,6 @@ export interface FightDeps {
   flash: HTMLElement | null;
   onExit: () => void;
 }
-
-/** Sheet ids in the baked atlases. The fighters' sheets are named after their character id. */
-const FIGHTER_SHEETS = new Set(['tenka', 'sumi']);
 
 /**
  * One 1v1 match as a Phaser scene. A fixed 60 Hz simulation runs inside Phaser's loop; each frame draws the
@@ -48,7 +45,10 @@ export class FightScene extends Phaser.Scene {
 
   create(): void {
     const { atlases } = this.deps;
-    for (const id of ['tenka', 'sumi', 'stage']) addAtlasTexture(this, id, atlases.get(id)!);
+    // Each fighter's sheet is named after its character id, so the fighters share one code path.
+    for (const id of [this.deps.player, this.deps.cpu, 'stage']) {
+      if (!this.textures.exists(id)) addAtlasTexture(this, id, atlases.get(id)!);
+    }
     const fxAtlas = atlases.get('fx')!;
     addAtlasTexture(this, 'fx', fxAtlas);
     addAtlasTexture(this, 'fx', fxAtlas, 2);
@@ -113,7 +113,7 @@ export class FightScene extends Phaser.Scene {
     const now = this.time.now;
     switch (e.t) {
       case 'fx': this.fx.spawn(e.id, e.x, e.y, e.z, e.facing, w.tick); break;
-      case 'sfx': audio.play(e.id); break;
+      case 'sfx': audio.play(e.by === undefined ? e.id : resolveSfx(this.defs[e.by]!, e.id)); break;
       case 'shake':
         this.cameras.main.shake(140, Math.min(0.02, e.power * 0.0016), true);
         break;
@@ -163,8 +163,7 @@ export class FightScene extends Phaser.Scene {
     }
     w.f.forEach((f, i) => {
       const def = this.defs[i]!;
-      const sheet = FIGHTER_SHEETS.has(def.id) ? def.id : def.id;
-      list.push({ sheet, clip: f.clip, ct: f.ct, x: f.x, y: f.y, z: f.z, facing: f.facing, shadow: 46 });
+      list.push({ sheet: def.id, clip: f.clip, ct: f.ct, x: f.x, y: f.y, z: f.z, facing: f.facing, shadow: 46 });
     });
     for (const d of this.fx.frame(w.tick)) list.push(d);
     this.stats.sprites = this.sprites.draw(list);

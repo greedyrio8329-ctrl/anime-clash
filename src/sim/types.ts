@@ -4,6 +4,8 @@
  * Everything in `src/sim` is deterministic and free of DOM, audio and rendering. One tick is 1/60 s and
  * one unit is one sprite pixel. X runs along the stage, Y is height, Z is depth (+Z is nearer the camera).
  */
+import type { World } from './world.ts';
+
 export const TPS = 60;
 
 export const Btn = {
@@ -195,6 +197,11 @@ export interface Command {
 export interface AiProfile {
   /** Distance it prefers to fight from. */
   range: number;
+  /**
+   * Whether this fighter's unique mechanic is ready to pay off (for example: the opponent has fuses, or
+   * this fighter has ink pools on the floor). Options with `when: 'marks'` need it to be true.
+   */
+  marks?: (w: World, side: 0 | 1) => boolean;
   /** 0 = patient, 1 = relentless. */
   aggression: number;
   pokes: readonly AiOption[];
@@ -210,6 +217,24 @@ export interface AiOption {
   when?: 'marks' | 'nomarks' | 'air' | 'foeAir';
 }
 
+/** Who a character is, as shown on the select screen. Original characters say so plainly. */
+export interface CharacterSource {
+  /** Franchise or 'Original'. Never a franchise name for a character that is not licensed or user-provided. */
+  title: string;
+  original: boolean;
+}
+
+/**
+ * How a fighter takes hits. Multipliers on the attack's own values, so the same move feels different on
+ * different bodies. 1 = the move's own value.
+ */
+export interface HitReaction {
+  /** Scales the victim's stun after a hit. */
+  stun: number;
+  /** Scales the knockback the victim takes on the ground. */
+  push: number;
+}
+
 export interface CharacterDef {
   id: string;
   name: string;
@@ -217,6 +242,9 @@ export interface CharacterDef {
   epithet: string;
   style: string;
   bio: string;
+  /** Short archetype label, for example 'Close pressure'. */
+  role: string;
+  source: CharacterSource;
   colors: { main: string; accent: string; dark: string };
   stats: CharacterStats;
   moves: Readonly<Record<string, MoveDef>>;
@@ -224,6 +252,9 @@ export interface CharacterDef {
   projectiles: Readonly<Record<string, ProjectileDef>>;
   zones: Readonly<Record<string, ZoneDef>>;
   sequences: Readonly<Record<string, SequenceDef>>;
+  /** Sound slots: a logical id (as used by cues and hits) to the sound it plays for this fighter. */
+  sfx: Readonly<Record<string, string>>;
+  reaction: HitReaction;
   /** The unique mechanic, described for the HUD and move list. */
   mechanic: { name: string; text: string; max: number };
   ai: AiProfile;

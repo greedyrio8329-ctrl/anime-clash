@@ -9,6 +9,8 @@ export const sumi: CharacterDef = {
   epithet: 'the Brush of Eight Principles',
   style: 'Eiji-ryu (calligraphy polearm)',
   bio: 'A calligrapher whose spear-length brush writes on the floor. Every stroke is a trap that stays.',
+  role: 'Reach and zone control',
+  source: { title: 'Original', original: true },
   colors: { main: '#2b3f8f', accent: '#f0f4ff', dark: '#0d1024' },
   stats: { hp: 1000, walk: 1.6, back: 1.25, walkZ: 0.8, run: 3.0, runZ: 1, dash: 5, jump: 9.0, jumpX: 1.8, gravity: 0.5, weight: 1.1, width: 34, height: 116 },
   moves,
@@ -16,10 +18,18 @@ export const sumi: CharacterDef = {
   projectiles,
   zones,
   sequences,
+  sfx: {
+    'swing.light': 'brush.flick',
+    'swing.medium': 'brush.flick',
+    'swing.heavy': 'brush.slam',
+  },
+  // Ink tangles her opponents: they stay stunned longer, but are not thrown far.
+  reaction: { stun: 1.15, push: 0.85 },
   mechanic: { name: 'INK', text: 'Strokes leave ink pools that slow the opponent. Thorn Script (back special) makes every pool erupt.', max: 300 },
   ai: {
     range: 150,
     aggression: 0.45,
+    marks: (w, side) => w.zones.some((z) => z.owner === side),
     pokes: [
       { input: 'LIGHT', min: 80, max: 170, w: 3 },
       { input: 'HEAVY', min: 100, max: 180, w: 2 },

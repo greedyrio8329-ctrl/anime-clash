@@ -1,5 +1,5 @@
 import { Btn, type AiOption, type CharacterDef } from './types.ts';
-import type { Fighter, World } from './world.ts';
+import type { World } from './world.ts';
 import { makeRng, type Rng } from './rng.ts';
 
 /**
@@ -31,8 +31,21 @@ export function parseInput(input: string): { btn: number; dir: 'fwd' | 'back' | 
   return { btn, dir };
 }
 
-function pick(brain: Brain, opts: readonly AiOption[], dist: number, f: Fighter, opp: Fighter): AiOption | null {
-  const ok = opts.filter((o) => dist >= o.min && dist <= o.max && (!o.when || (o.when === 'marks' ? f.def.id === 'tenka' ? opp.fuses > 0 : true : true)));
+/** Whether an option's `when` condition holds. Each character supplies its own 'marks' meaning. */
+function allowed(o: AiOption, w: World, side: 0 | 1): boolean {
+  const me = w.f[side];
+  const opp = w.f[1 - side];
+  switch (o.when) {
+    case undefined: return true;
+    case 'marks': return me.def.ai.marks?.(w, side) ?? false;
+    case 'nomarks': return !(me.def.ai.marks?.(w, side) ?? false);
+    case 'air': return me.y > 0;
+    case 'foeAir': return opp.y > 0;
+  }
+}
+
+function pick(brain: Brain, opts: readonly AiOption[], dist: number, w: World, side: 0 | 1): AiOption | null {
+  const ok = opts.filter((o) => dist >= o.min && dist <= o.max && allowed(o, w, side));
   const total = ok.reduce((s, o) => s + o.w, 0);
   if (total <= 0) return null;
   let r = brain.rng.next() * total;
@@ -87,7 +100,7 @@ export function think(w: World, brain: Brain, side: 0 | 1): number {
 
   if (brain.cool === 0) {
     const pool = dist <= 230 ? [...ai.pokes, ...ai.specials] : ai.specials;
-    const o = pick(brain, pool, dist, me, opp);
+    const o = pick(brain, pool, dist, w, side);
     if (o) {
       const p = parseInput(o.input);
       const dirBits = p.dir === 'fwd' ? toward : p.dir === 'back' ? away : 0;

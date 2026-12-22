@@ -18,13 +18,18 @@ const MAP: Record<string, number> = {
 
 export class Keyboard implements InputSource {
   private bits = 0;
+  private latched = 0;
   private readonly down = (e: KeyboardEvent): void => this.set(e, true);
   private readonly up = (e: KeyboardEvent): void => this.set(e, false);
   private readonly blur = (): void => {
     this.bits = 0;
+    this.latched = 0;
   };
 
+  private readonly target: Window;
+
   constructor(target: Window = window) {
+    this.target = target;
     target.addEventListener('keydown', this.down);
     target.addEventListener('keyup', this.up);
     target.addEventListener('blur', this.blur);
@@ -34,19 +39,27 @@ export class Keyboard implements InputSource {
     const bit = MAP[e.code];
     if (bit === undefined) return;
     e.preventDefault();
-    if (on) this.bits |= bit;
-    else this.bits &= ~bit;
+    if (on) {
+      this.bits |= bit;
+      // Latch the press so a tap shorter than one simulation tick is not lost.
+      this.latched |= bit;
+    } else this.bits &= ~bit;
   }
 
-  /** Current held buttons. Presses are detected by the simulation from changes between ticks. */
+  /**
+   * Held buttons, plus any press that started since the last read. Presses are detected by the simulation from
+   * changes between ticks; a latched press is delivered once, on the next tick.
+   */
   read(): number {
-    return this.bits;
+    const out = this.bits | this.latched;
+    this.latched = 0;
+    return out;
   }
 
   dispose(): void {
-    window.removeEventListener('keydown', this.down);
-    window.removeEventListener('keyup', this.up);
-    window.removeEventListener('blur', this.blur);
+    this.target.removeEventListener('keydown', this.down);
+    this.target.removeEventListener('keyup', this.up);
+    this.target.removeEventListener('blur', this.blur);
   }
 
   static readonly help = [

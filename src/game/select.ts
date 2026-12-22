@@ -1,0 +1,295 @@
+import type { CharacterDef } from '../sim/types.ts';
+import { emptyTeam, teamOf, type Team } from '../characters/team.ts';
+import { SpriteSheet } from './sprite-sheet.ts';
+
+/** One roster entry as the select screen sees it: its definition, its art, and whether it can be fought with. */
+export interface FighterEntry {
+  def: CharacterDef;
+  sheet: SpriteSheet | null;
+  /** Null when usable; otherwise the reason it is locked (missing art, failed validation). */
+  unavailable: string | null;
+}
+
+export interface SelectDeps {
+  root: HTMLElement;
+  entries: readonly FighterEntry[];
+  /** Called once both sides are chosen. The CPU id is already resolved (random becomes a real id). */
+  onFight: (player: string, cpu: string) => void;
+}
+
+/** Display ceilings for the stat bars. Fixed across the roster so two fighters compare fairly. */
+const BAR = { walk: 2.4, run: 4.2, jump: 11, reach: 200, weight: 1.4 } as const;
+
+type Phase = 'player' | 'cpu';
+
+/**
+ * Character select: a grid of portraits, a live preview, stats, style text, and one team strip per side.
+ * Player 1 picks first, then the CPU. Keyboard: arrows move, Enter or Space confirms, Esc steps back.
+ * Mouse: click a portrait to confirm it. The screen only chooses ids; it never touches the simulation.
+ */
+export class CharacterSelect {
+  private phase: Phase = 'player';
+  private cursor = 0;
+  private player: string | null = null;
+  private cpu: string | null = null;
+  private raf = 0;
+  private readonly t0 = performance.now();
+  private readonly cards: HTMLElement[] = [];
+  private readonly portraits: { canvas: HTMLCanvasElement; entry: FighterEntry | null }[] = [];
+  private readonly previewCanvas: HTMLCanvasElement;
+  private readonly previewInfo: HTMLElement;
+  private readonly header: HTMLElement;
+  private readonly teams: { p1: HTMLElement; cpu: HTMLElement };
+  private readonly onKey = (e: KeyboardEvent): void => this.key(e);
+
+  constructor(private readonly deps: SelectDeps) {
+    const { root, entries } = deps;
+    const cols = Math.min(4, entries.length + 1);
+    root.innerHTML = `
+      <section class="select" aria-label="Character select">
+        <header class="sel-head"></header>
+        <div class="sel-body">
+          <div class="sel-grid" style="--cols:${cols}"></div>
+          <aside class="sel-side">
+            <canvas class="sel-preview" width="360" height="300"></canvas>
+            <div class="sel-info"></div>
+          </aside>
+        </div>
+        <footer class="sel-teams">
+          <div class="team" data-side="p1"><h3>PLAYER 1 TEAM</h3><div class="slots"></div></div>
+          <div class="team" data-side="cpu"><h3>CPU TEAM</h3><div class="slots"></div></div>
+        </footer>
+        <p class="sel-keys">← → move · Enter / click choose · Esc back · team slots 2–6 open with 6 v 6</p>
+      </section>`;
+    const q = <T extends HTMLElement>(s: string): T => {
+      const el = root.querySelector<T>(s);
+      if (!el) throw new Error(`Select screen missing ${s}`);
+      return el;
+    };
+    this.header = q('.sel-head');
+    this.previewCanvas = q<HTMLCanvasElement>('.sel-preview');
+    this.previewInfo = q('.sel-info');
+    this.teams = { p1: q('.team[data-side="p1"] .slots'), cpu: q('.team[data-side="cpu"] .slots') };
+
+    const grid = q('.sel-grid');
+    entries.forEach((entry, i) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'card';
+      card.style.setProperty('--c', entry.def.colors.main);
+      const locked = entry.unavailable !== null;
+      card.disabled = false;
+      card.setAttribute('aria-disabled', String(locked));
+      const canvas = document.createElement('canvas');
+      canvas.width = 180;
+      canvas.height = 190;
+      canvas.className = 'portrait';
+      card.append(canvas);
+      card.insertAdjacentHTML(
+        'beforeend',
+        `<b>${entry.def.name}</b><span class="src">${entry.def.source.title}</span><em>${entry.def.role}</em>${locked ? `<i class="lock">${entry.unavailable}</i>` : ''}`,
+      );
+      card.addEventListener('click', () => {
+        this.cursor = i;
+        this.confirm();
+      });
+      card.addEventListener('mouseenter', () => this.focus(i));
+      grid.append(card);
+      this.cards.push(card);
+      this.portraits.push({ canvas, entry });
+    });
+    if (entries.length > 0) {
+      // The CPU phase adds a random option after the roster.
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'card random';
+      card.style.setProperty('--c', '#9a94c8');
+      card.insertAdjacentHTML('beforeend', '<b>RANDOM</b><span class="src">CPU only</span><em>Any fighter</em>');
+      card.addEventListener('click', () => {
+        this.cursor = entries.length;
+        this.confirm();
+      });
+      card.addEventListener('mouseenter', () => this.focus(entries.length));
+      grid.append(card);
+      this.cards.push(card);
+      this.portraits.push({ canvas: document.createElement('canvas'), entry: null });
+    }
+    this.focus(this.firstAvailable());
+    this.renderTeams();
+  }
+
+  start(): void {
+    window.addEventListener('keydown', this.onKey);
+    const loop = (): void => {
+      this.drawPortraits();
+      this.raf = requestAnimationFrame(loop);
+    };
+    loop();
+  }
+
+  destroy(): void {
+    window.removeEventListener('keydown', this.onKey);
+    cancelAnimationFrame(this.raf);
+    this.deps.root.innerHTML = '';
+  }
+
+  private get options(): number {
+    return this.deps.entries.length + (this.phase === 'cpu' ? 1 : 0);
+  }
+
+  private firstAvailable(): number {
+    const i = this.deps.entries.findIndex((e) => e.unavailable === null);
+    return i < 0 ? 0 : i;
+  }
+
+  /** Moves the highlight to option `i`, showing its preview and stats. */
+  private focus(i: number): void {
+    if (i < 0 || i >= this.options) return;
+    this.cursor = i;
+    this.cards.forEach((c, k) => c.classList.toggle('focus', k === i));
+    this.cards.forEach((c, k) => c.classList.toggle('chosen', this.isChosen(k)));
+    this.renderHeader();
+    this.renderInfo();
+  }
+
+  private isChosen(i: number): boolean {
+    const e = this.deps.entries[i];
+    if (!e) return false;
+    return e.def.id === this.player || e.def.id === this.cpu;
+  }
+
+  private key(e: KeyboardEvent): void {
+    const cols = Math.min(4, this.options);
+    let handled = true;
+    switch (e.code) {
+      case 'ArrowLeft': this.focus(Math.max(0, this.cursor - 1)); break;
+      case 'ArrowRight': this.focus(Math.min(this.options - 1, this.cursor + 1)); break;
+      case 'ArrowUp': this.focus(Math.max(0, this.cursor - cols)); break;
+      case 'ArrowDown': this.focus(Math.min(this.options - 1, this.cursor + cols)); break;
+      case 'Enter':
+      case 'Space':
+      case 'NumpadEnter': this.confirm(); break;
+      case 'Escape': this.back(); break;
+      default: handled = false;
+    }
+    if (handled) e.preventDefault();
+  }
+
+  private confirm(): void {
+    const entry = this.deps.entries[this.cursor];
+    if (this.phase === 'player') {
+      if (!entry || entry.unavailable) return;
+      this.player = entry.def.id;
+      this.phase = 'cpu';
+      this.focus(this.firstAvailable());
+      this.renderTeams();
+      return;
+    }
+    let cpu: string;
+    if (!entry) {
+      const pool = this.deps.entries.filter((x) => x.unavailable === null);
+      cpu = pool[Math.floor(Math.random() * pool.length)]!.def.id;
+    } else {
+      if (entry.unavailable) return;
+      cpu = entry.def.id;
+    }
+    this.cpu = cpu;
+    this.renderTeams();
+    this.deps.onFight(this.player!, cpu);
+  }
+
+  private back(): void {
+    if (this.phase === 'cpu') {
+      this.phase = 'player';
+      this.cpu = null;
+      this.focus(this.deps.entries.findIndex((e) => e.def.id === this.player));
+      this.renderTeams();
+    }
+  }
+
+  private renderHeader(): void {
+    const name = (id: string | null): string => (id ? this.deps.entries.find((e) => e.def.id === id)!.def.name : '—');
+    const p1 = name(this.player);
+    const cpu = this.cpu ? name(this.cpu) : this.phase === 'cpu' ? 'CHOOSING' : '—';
+    const step = this.phase === 'player' ? 'PLAYER 1: CHOOSE YOUR FIGHTER' : 'CPU: CHOOSE THEIR FIGHTER';
+    this.header.innerHTML = `<h2>${step}</h2><div class="versus"><span class="${this.phase === 'player' ? 'active' : ''}">P1 ${p1}</span><i>VS</i><span class="${this.phase === 'cpu' ? 'active' : ''}">CPU ${cpu}</span></div>`;
+  }
+
+  private renderTeams(): void {
+    const entries = this.deps.entries;
+    const fill = (el: HTMLElement, team: Team, side: 'p1' | 'cpu'): void => {
+      el.innerHTML = team.slots
+        .map((id, i) => {
+          if (id) {
+            const def = entries.find((e) => e.def.id === id)!.def;
+            return `<div class="slot filled" style="--c:${def.colors.main}"><b>${def.name}</b></div>`;
+          }
+          return `<div class="slot ${i === 0 && side === 'cpu' && this.phase === 'cpu' ? 'pending' : ''}" title="Team slot ${i + 1}: opens with 6 v 6"><span>${i === 0 ? '—' : 'LOCKED'}</span></div>`;
+        })
+        .join('');
+    };
+    const p1Team = this.player ? teamOf([this.player], entries.map((e) => e.def)) : emptyTeam();
+    const cpuTeam = this.cpu ? teamOf([this.cpu], entries.map((e) => e.def)) : emptyTeam();
+    fill(this.teams.p1, p1Team, 'p1');
+    fill(this.teams.cpu, cpuTeam, 'cpu');
+    this.renderHeader();
+  }
+
+  private renderInfo(): void {
+    const entry = this.deps.entries[this.cursor];
+    if (!entry) {
+      this.previewInfo.innerHTML = `<h3>RANDOM</h3><p class="style">The CPU fights as a random available fighter.</p>`;
+      return;
+    }
+    this.previewInfo.innerHTML = '';
+    const d = entry.def;
+    const bars: [string, number, number, string][] = [
+      ['WALK', d.stats.walk, BAR.walk, d.stats.walk.toFixed(1)],
+      ['RUN', d.stats.run, BAR.run, d.stats.run.toFixed(1)],
+      ['JUMP', d.stats.jump, BAR.jump, d.stats.jump.toFixed(1)],
+      ['REACH', d.ai.range, BAR.reach, String(d.ai.range)],
+      ['WEIGHT', d.stats.weight, BAR.weight, d.stats.weight.toFixed(2)],
+    ];
+    const guide = d.guide.map((g) => `<li><kbd>${g.input}</kbd><b>${g.name}</b><span>${g.note}</span></li>`).join('');
+    this.previewInfo.innerHTML = `
+      <div class="head" style="--c:${d.colors.main}">
+        <h3>${d.name}<small>${d.fullName}</small></h3>
+        <p class="epithet">${d.epithet}</p>
+        <p class="src">${d.source.original ? 'Original character' : `From ${d.source.title}`} · ${d.role}</p>
+      </div>
+      <p class="style"><b>${d.style}</b> ${d.bio}</p>
+      <div class="stats">${bars
+        .map(([label, v, max, shown]) => `<div><span>${label}</span><div class="bar"><i style="width:${Math.min(100, (v / max) * 100).toFixed(0)}%"></i></div><em>${shown}</em></div>`)
+        .join('')}</div>
+      <p class="mech"><b>${d.mechanic.name}</b> ${d.mechanic.text}</p>
+      <ul class="guide">${guide}</ul>
+      ${entry.unavailable ? `<p class="lock">${entry.unavailable}</p>` : ''}`;
+    this.previewInfo.querySelector('.head')?.animate([{ transform: 'translateY(8px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' });
+  }
+
+  /** Draws every portrait and the preview from the same idle clips the fight uses. */
+  private drawPortraits(): void {
+    const t = Math.floor((performance.now() - this.t0) / (1000 / 60));
+    this.portraits.forEach((p, i) => {
+      if (!p.entry?.sheet) return;
+      const ctx = p.canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, p.canvas.width, p.canvas.height);
+      const focused = i === this.cursor ? 1 : 0;
+      const bob = Math.sin(t / 14 + i) * (focused ? 3 : 1);
+      p.entry.sheet.draw(ctx, 'idle', t, { x: p.canvas.width / 2, y: p.canvas.height - 14 + bob, scale: focused ? 1.12 : 1, facing: 1 });
+    });
+    const pe = this.deps.entries[this.cursor];
+    const ctx = this.previewCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, this.previewCanvas.width, this.previewCanvas.height);
+    if (pe?.sheet) {
+      pe.sheet.draw(ctx, 'idle', t, { x: this.previewCanvas.width / 2, y: this.previewCanvas.height - 22, scale: 2.1, facing: 1 });
+    } else if (!pe) {
+      ctx.fillStyle = '#9a94c8';
+      ctx.font = '28px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('?', this.previewCanvas.width / 2, this.previewCanvas.height / 2);
+    }
+  }
+}

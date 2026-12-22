@@ -9,6 +9,8 @@ export const tenka: CharacterDef = {
   epithet: 'the Firework Artisan',
   style: 'Hanabi-ken (firework fist)',
   bio: 'Trained in a festival workshop where mortars are fired by hand. Every hit leaves a fuse.',
+  role: 'Close pressure',
+  source: { title: 'Original', original: true },
   colors: { main: '#2fd1c4', accent: '#e8b64c', dark: '#7a1f2e' },
   stats: { hp: 1000, walk: 1.9, back: 1.45, walkZ: 0.9, run: 3.4, runZ: 1.1, dash: 5, jump: 9.4, jumpX: 2, gravity: 0.5, weight: 1, width: 34, height: 112 },
   moves,
@@ -16,10 +18,18 @@ export const tenka: CharacterDef = {
   projectiles,
   zones,
   sequences,
+  sfx: {
+    'swing.heavy': 'firework.swing',
+    'rocket': 'firework.rocket',
+    'fuse': 'fuse',
+  },
+  // Light on her feet: flies further when hit, recovers a little sooner.
+  reaction: { stun: 0.9, push: 1.15 },
   mechanic: { name: 'FUSES', text: 'Heavy hits and shells stick a fuse to the opponent (max 3). Detonate (back special) sets them all off.', max: 300 },
   ai: {
     range: 70,
     aggression: 0.6,
+    marks: (w, side) => w.f[1 - side].fuses > 0,
     pokes: [
       { input: 'LIGHT', min: 0, max: 110, w: 3 },
       { input: 'HEAVY', min: 40, max: 130, w: 2 },

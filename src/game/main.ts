@@ -3,59 +3,88 @@ import Phaser from 'phaser';
 import { loadAtlas, type LoadedAtlas } from '../anim/atlas.ts';
 import { audio } from '../audio/sfx.ts';
 import { roster } from '../characters/index.ts';
+import { validateCharacter } from '../characters/validate.ts';
 import { Keyboard } from '../input/keyboard.ts';
+import type { CharacterDef } from '../sim/types.ts';
 import { FightScene } from './fight.ts';
+import { type FighterEntry, CharacterSelect } from './select.ts';
+import { SpriteSheet } from './sprite-sheet.ts';
 import './style.css';
 
 /**
- * Entry point. Loads the baked art once, then shows the title screen. A match is a Phaser game created on
+ * Entry point. Each sheet loads on its own, so one missing fighter does not stop the others. A fighter is only
+ * selectable when its art is present and its definition validates. The match is a Phaser game created on
  * demand and destroyed when it ends or the player presses Esc.
  */
-const SHEETS = ['tenka', 'sumi', 'fx', 'stage'];
+const STAGE_SHEETS = ['fx', 'stage'];
 const app = document.getElementById('app')!;
 const hud = document.getElementById('hud')!;
 const flash = document.getElementById('flash');
 const root = document.getElementById('game')!;
 
-let atlases: Map<string, LoadedAtlas> | null = null;
+let atlases: Map<string, LoadedAtlas> = new Map();
+let entries: FighterEntry[] = [];
 let game: Phaser.Game | null = null;
+let select: CharacterSelect | null = null;
 
-function title(hint = 'Loading art…'): void {
+function message(text: string): void {
+  document.body.classList.add('menu');
   hud.innerHTML = '';
   app.hidden = false;
-  app.innerHTML = `
-    <div class="title">
-      <h1>ANIME CLASH</h1>
-      <p class="sub">Prototype · 1 v 1 · original fighters</p>
-      <div class="picks">
-        ${roster.map((c) => `<button data-id="${c.id}" style="--c:${c.colors.main}"><b>${c.name}</b><span>${c.fullName}</span><em>${c.style}</em></button>`).join('')}
-      </div>
-      <p class="hint">${hint}</p>
-    </div>`;
-  app.querySelectorAll<HTMLButtonElement>('button[data-id]').forEach((b) => {
-    b.disabled = atlases === null;
-    b.addEventListener('click', () => begin(b.dataset.id!));
-  });
+  app.innerHTML = `<div class="title"><h1>ANIME CLASH</h1><p class="sub">Prototype · 1 v 1 · original fighters</p><p class="hint">${text}</p></div>`;
+}
+
+/** Validates one fighter against its art. Returns why it cannot be chosen, or null when it can. */
+function availability(def: CharacterDef, atlas: LoadedAtlas | undefined): string | null {
+  if (!atlas) return 'ART NOT LOADED';
+  const clips = new Set(Object.keys(atlas.meta.clips));
+  if (!clips.has('idle')) return 'ART HAS NO IDLE';
+  const issues = validateCharacter(def, clips);
+  if (issues.length) {
+    console.warn(issues.join('\n'));
+    return 'DEFINITION INVALID';
+  }
+  return null;
 }
 
 async function boot(): Promise<void> {
-  title();
-  try {
-    const loaded = await Promise.all(SHEETS.map((id) => loadAtlas(id).then((a) => [id, a] as const)));
-    atlases = new Map(loaded);
-    title('Choose your fighter. The other fighter is the CPU.');
-  } catch (e) {
-    title(`Assets did not load: ${(e as Error).message}`);
+  message('Loading art…');
+  const ids = [...new Set([...roster.map((c) => c.id), ...STAGE_SHEETS])];
+  const results = await Promise.allSettled(ids.map((id) => loadAtlas(id).then((a) => [id, a] as const)));
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') atlases.set(r.value[0], r.value[1]);
+    else console.warn(`Sheet ${ids[i]} did not load: ${(r.reason as Error).message}`);
+  });
+  for (const id of STAGE_SHEETS) {
+    if (!atlases.has(id)) {
+      message(`Stage art "${id}" did not load. Run npm run assets.`);
+      return;
+    }
   }
+  entries = roster.map((def) => {
+    const atlas = atlases.get(def.id);
+    return { def, sheet: atlas ? new SpriteSheet(atlas) : null, unavailable: availability(def, atlas) };
+  });
+  showSelect();
 }
 
-function begin(player: string): void {
-  if (!atlases) return;
-  // Browsers only allow audio after a user gesture; this click is one.
-  audio.start();
-  app.hidden = true;
+function showSelect(): void {
+  hud.innerHTML = '';
+  app.hidden = false;
   app.innerHTML = '';
-  const cpu = roster.find((c) => c.id !== player)!.id;
+  document.body.classList.add('menu');
+  select?.destroy();
+  select = new CharacterSelect({ root: app, entries, onFight: begin });
+  select.start();
+}
+
+function begin(player: string, cpu: string): void {
+  // Browsers only allow audio after a user gesture; the confirm click is one.
+  audio.start();
+  document.body.classList.remove('menu');
+  select?.destroy();
+  select = null;
+  app.hidden = true;
   game?.destroy(true);
   const scene = new FightScene({
     atlases,
@@ -86,7 +115,7 @@ function begin(player: string): void {
 function exit(): void {
   game?.destroy(true);
   game = null;
-  title('Choose your fighter. The other fighter is the CPU.');
+  showSelect();
 }
 
 const help = document.getElementById('help');
