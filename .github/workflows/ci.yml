@@ -48,6 +48,14 @@ jobs:
         env:
           SMOKE_URL: http://127.0.0.1:4173/
         run: npm run test:e2e
+      - name: 6v6 team battle browser test
+        env:
+          SMOKE_URL: http://127.0.0.1:4173/
+        run: npm run test:e2e:team
+      - name: Character roster browser test
+        env:
+          SMOKE_URL: http://127.0.0.1:4173/
+        run: npm run test:e2e:roster
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
