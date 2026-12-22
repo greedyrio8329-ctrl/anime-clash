@@ -126,7 +126,9 @@ async function main(): Promise<void> {
     await waitForFight(page);
     s = await view(page);
     const cpuId = s?.f[1]?.def.id;
-    check(s?.f[0]?.def.id === 'sumi' && (cpuId === 'tenka' || cpuId === 'sumi'), `4b. Random CPU starts a match (CPU = ${cpuId})`);
+    // Random draws from every playable fighter (Tenka, Sumi, Ondine, Oren), so accept any of them.
+    const playable = ['tenka', 'sumi', 'ondine', 'oren'];
+    check(s?.f[0]?.def.id === 'sumi' && playable.includes(cpuId ?? ''), `4b. Random CPU starts a match (CPU = ${cpuId})`);
     await page.waitForTimeout(1200);
     const t1 = (await view(page))!.tick;
     await page.waitForTimeout(1500);
