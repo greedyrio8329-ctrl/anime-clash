@@ -1,25 +1,36 @@
 # ANIME CLASH
 
-A 2D pixel-art fighting game for the browser, built with Phaser 3 and TypeScript. It runs entirely in the browser and has no game server. Current state: a playable 1v1 match against a CPU, with a character select screen and two original fighters.
+A browser-based 2D pixel-art team fighting game built with Phaser 3, TypeScript and Vite. The current branch supports playable 1v1 matches and team battles up to 6v6.
 
-All fighters, names, art, animations and sound effects in this repository are original. No sprites, artwork, music or voice recordings from existing series are included.
+All **playable** fighters, character art, animation data and synthesised sound in this repository are original to the project. The character-select screen also displays ten locked franchise-character plan entries; those entries are metadata only and have no playable definitions or franchise art, animation, voice or music.
+
+## Current roster
+
+Four original fighters are playable:
+
+- **Tenka Tamaya** — close-range pressure and fuse setup.
+- **Sumi Hayasaka** — long reach and ink-pool stage control.
+- **Ondine Marr** — pull and spacing control through her TIDE mechanic.
+- **Oren Pell** — durable heavy fighter with GRAIN, timed super armour and stagger payoff.
+
+The selection plan currently contains **14 entries: 4 playable originals and 10 locked franchise slots**. The ten planned franchise characters are listed in `docs/ROSTER.md`; they are not playable in this branch.
 
 ## Features
 
-- Character select: portrait grid, fighter preview, stats and style description. Player 1 picks first, then the CPU. The CPU can be set to Random.
-- Two original fighters with different moves, ranges, timing and CPU behaviour: Tenka Tamaya and Sumi Hayasaka.
-- Twelve-fighter roster plan: 2 playable, 10 locked (franchise fighters need a licence first). See `docs/ROSTER.md`.
-- 1v1 match against the CPU: movement, jumping, guarding, light, heavy, special, throw, super and ultimate attacks, combos, hit reactions, rounds and a HUD.
-- Deterministic combat simulation, separate from rendering, audio and UI.
-- Data-driven characters: each fighter is a folder of definitions that is validated on load.
-- Team data model for up to six fighters per side (not yet used in matches).
+- Character selection with portraits, previews, stats, style descriptions, Player 1 selection, CPU selection and Random CPU.
+- Data-driven fighter definitions, move data, hit reactions, sound slots, CPU preferences and validation.
+- Flexible teams from 1v1 through 6v6, including uneven team sizes, CPU teammates/opponents and player fighter switching.
+- Frame-data combat with startup, active and recovery windows, hitboxes, cancels, guard, throws, projectiles, zones, armour, invulnerability, pull forces and character-specific gauge payoffs.
+- Hit-stop, screen shake, cinematic camera beats, layered impact effects and timed battlefield aftermath with effect budgets and cleanup.
+- Deterministic simulation separated from Phaser rendering, audio and UI.
+- Procedural offline character and stage asset baking.
 
 ## Stack
 
 - **Phaser 3.90** for the game shell, WebGL with Canvas fallback, scenes and input.
 - **TypeScript** (strict) and **Vite** for development and production builds.
 - **Web Audio** for synthesised sound effects.
-- **Vitest** for unit tests, **Playwright** (`playwright-core`) for the browser smoke test.
+- **Vitest** for unit tests and **Playwright** (`playwright-core`) for browser tests.
 - Offline asset baker (`tools/bake`) that writes pixel-art atlases to `public/generated/`.
 
 ## Requirements
@@ -29,7 +40,7 @@ All fighters, names, art, animations and sound effects in this repository are or
 
 ## Install
 
-```
+```sh
 npm ci
 ```
 
@@ -37,26 +48,37 @@ npm ci
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Bakes assets, then starts the Vite dev server on port 5173. |
+| `npm run dev` | Bakes assets, then starts the Vite development server on port 5173. |
 | `npm run assets` | Bakes pixel-art atlases into `public/generated/` (gitignored). |
-| `npm run typecheck` | `tsc --noEmit` over the whole project. |
-| `npm test` | Bakes assets, then runs the 48 Vitest tests. |
+| `npm run typecheck` | Runs `tsc --noEmit`. |
+| `npm test` | Bakes assets, then runs all Vitest unit tests. |
 | `npm run build` | Bakes assets, typechecks, then builds `dist/`. |
 | `npm run preview` | Serves `dist/` locally on port 4173. |
-| `npm run test:e2e` | Browser smoke test. Needs a running server (see below). |
-| `npm run bench` | Measures simulation cost per tick for a 1v1 match. |
+| `npm run test:e2e` | Basic browser smoke test. |
+| `npm run test:e2e:team` | Browser test for 6v6 creation, fighter switching and simulation. |
+| `npm run test:e2e:roster` | Browser test for playable and locked character-select entries. |
+| `npm run test:e2e:aftermath` | Browser test for effect budgets and a controlled ultimate fixture. |
+| `npm run bench` | Runs the simulation benchmark. |
 
-### Browser smoke test
+### Browser tests
 
-Start a server for the build, then run the test against it:
+Build and serve the production bundle first:
 
-```
+```sh
 npm run build
-npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
-SMOKE_URL=http://127.0.0.1:4173/ npm run test:e2e
+npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-Set `CHROME_PATH` to use a specific Chromium. Screenshots are written to `tests/e2e/output/` (gitignored). The test covers: the game loads, the select screen appears, Player 1 picks, the CPU picks (explicitly and with Random), the match starts with the chosen fighters, movement works, attacks work, a hit registers, HP falls, Escape returns to select, and no uncaught JavaScript errors occur.
+In another terminal, run the desired test with:
+
+```sh
+SMOKE_URL=http://127.0.0.1:4173/ npm run test:e2e
+SMOKE_URL=http://127.0.0.1:4173/ npm run test:e2e:team
+SMOKE_URL=http://127.0.0.1:4173/ npm run test:e2e:roster
+SMOKE_URL=http://127.0.0.1:4173/ npm run test:e2e:aftermath
+```
+
+Set `CHROME_PATH` to use a specific Chromium executable. Screenshots are written to `tests/e2e/output/` (gitignored). The aftermath test also accepts `AFTERMATH_SECONDS` and `ULTIMATE_SECONDS` to control its run durations.
 
 ## Controls
 
@@ -72,50 +94,48 @@ Player 1 on the keyboard:
 | X | Heavy attack |
 | C | Special |
 | V | Throw |
-| D | Super |
+| D | Super / ultimate when the required meter is available |
+| E | Switch the active team fighter |
+| H | Show or hide the in-match keys panel |
 
-Character select: arrow keys move the cursor, Enter or Space confirms, Esc goes back. Mouse click also works on the select screen.
+Character select: arrow keys move the cursor, Enter or Space confirms, Esc goes back. Mouse click also works on the select screen. During a match, Esc returns to character select.
 
-Pressing Esc during a match returns to character select.
+## Current limitations
 
-## Limitations
-
-- Only 1v1 matches are playable. Team battles (2v2 up to 6v6) are planned; the team data model exists, but the simulation holds two fighters.
-- Only two prototype fighters. Adding a fighter means adding a data folder and baking its art. The engine itself does not need changes.
-- No music, no voice, no gamepad input yet (the input layer is ready for it).
-- Super and ultimate attacks play as freeze, flash and hits, without cinematic camera work.
-- No online play, save data, settings screen or localisation.
-- The sprite art is generated by code (`tools/bake`), not hand-drawn. The Aseprite importer is not written.
-- The browser smoke test has been run locally only (see the status notes in the pull request for the latest run).
+- Four original fighters are playable. The ten planned franchise-character entries remain locked and have no playable character definitions or franchise assets in this repository.
+- The game has no online multiplayer, save data, settings screen, music, recorded voices or gamepad support.
+- Not every move-sequence definition is wired to a cinematic sequence runner; see `docs/issues/unused-sequences.md`.
+- Character and stage art is generated by the procedural baker; the Aseprite importer is not implemented.
+- 6v6 layout and simulation tests exist, but real-hardware GPU performance has not been measured. Headless software-rendering FPS must not be treated as a real-device performance result.
+- CPU difficulty and team balance still need playtesting.
 
 ## Project structure
 
 ```
 src/
-  sim/          deterministic combat core (no DOM, audio or Phaser imports)
-  characters/   one folder per fighter (stats, moves, reactions, SFX, CPU marks), team model, validator
+  sim/          deterministic combat and team simulation
+  characters/   fighter definitions, move data, roster plan and validation
   anim/         atlas and clip playback
-  fx/           effect catalogue and director
+  fx/           effect catalogue, director, camera and aftermath
   audio/        synthesised sound effects
   input/        keyboard and input sources, mapped to button bits
-  render/       pixel texture and atlas upload
-  shared/       palette, atlas types, maths
+  render/       pixel texture, atlas upload and aftermath rendering
+  shared/       palette, atlas types and maths
   ui/           HUD
-  game/         Phaser scenes, character select screen, entry point
-tools/bake/     offline asset baker (writes public/generated/)
-tests/          Vitest tests, architecture rules, browser smoke test, benchmark
-docs/           ARCHITECTURE.md (design, decisions and status)
+  game/         Phaser scenes, character select screen and entry point
+tools/bake/     offline procedural character and stage asset baker
+tests/          Vitest tests, browser suites, architecture rules and benchmarks
+docs/           architecture, roster, concepts, licences and issue notes
 ```
 
-The architecture tests (`tests/architecture.test.ts`) enforce the allowed imports between folders. See `docs/ARCHITECTURE.md` for the design.
+The architecture tests (`tests/architecture.test.ts`) enforce allowed imports between folders. See `docs/ARCHITECTURE.md` and `docs/ROSTER.md`.
 
 ## Deployment workflow
 
 - Hosting: Vercel, project `anime-clash`, linked to this GitHub repository. Build command `npm run build`, output directory `dist`, install command `npm ci` (see `vercel.json`).
-- Production branch: `main`. Production is changed only by explicit promotion, never automatically.
-- Preview deployments: each branch can be deployed as a preview. Whether a push creates one automatically depends on the Vercel project's Git settings.
-- CI: `.github/workflows/ci.yml` runs typecheck, unit tests and the production build on every push and pull request, then runs the browser smoke test against the built game.
-- Secrets: the game has no API keys or secrets. Do not add any to client-side code.
-- Vercel deployment protection is enabled on preview deployments, so previews need a Vercel login to open.
+- Production branch: `main`. Production changes only through an explicitly approved promotion.
+- Preview deployments are branch builds and may be protected by Vercel Deployment Protection.
+- CI: `.github/workflows/ci.yml` runs typecheck, unit tests, production build and the configured browser regression checks on pushes and pull requests.
+- The game has no API keys or secrets. Do not add secrets to client-side code.
 
-See `docs/ARCHITECTURE.md` for the full design and roadmap.
+See `docs/ARCHITECTURE.md` for architecture and development status.
