@@ -65,6 +65,11 @@ jobs:
         env:
           SMOKE_URL: http://127.0.0.1:4173/
         run: npm run test:e2e:aftermath
+      - name: Headless performance diagnostic (not a GPU benchmark)
+        env:
+          SMOKE_URL: http://127.0.0.1:4173/
+          PERF_SECONDS: 6
+        run: npm run test:e2e:perf
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
