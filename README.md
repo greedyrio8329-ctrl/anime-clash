@@ -59,6 +59,7 @@ npm ci
 | `npm run test:e2e:roster` | Browser test for playable and locked character-select entries. |
 | `npm run test:e2e:layout` | Responsive 1v1/6v6 HUD and battlefield layout checks. |
 | `npm run test:e2e:aftermath` | Browser test for effect budgets and a controlled ultimate fixture. |
+| `npm run test:e2e:perf` | Captures 1v1, 3v3 and 6v6 browser metrics. CI uses software rendering; this is diagnostic, not real-GPU FPS. |
 | `npm run bench` | Runs the simulation benchmark. |
 
 ### Browser tests
@@ -77,6 +78,7 @@ SMOKE_URL=http://127.0.0.1:4173/ npm run test:e2e
 SMOKE_URL=http://127.0.0.1:4173/ npm run test:e2e:team
 SMOKE_URL=http://127.0.0.1:4173/ npm run test:e2e:roster
 SMOKE_URL=http://127.0.0.1:4173/ npm run test:e2e:aftermath
+SMOKE_URL=http://127.0.0.1:4173/ PERF_SECONDS=12 npm run test:e2e:perf
 ```
 
 Set `CHROME_PATH` to use a specific Chromium executable. Screenshots are written to `tests/e2e/output/` (gitignored). The aftermath test also accepts `AFTERMATH_SECONDS` and `ULTIMATE_SECONDS` to control its run durations.
