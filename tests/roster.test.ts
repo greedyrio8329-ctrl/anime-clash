@@ -8,7 +8,7 @@ import { BLOCKED_SHORT, ROSTER_PLAN, lockedSlots } from '../src/characters/plan.
 const root = join(import.meta.dirname, '..');
 
 describe('planned roster', () => {
-  it('has twelve distinct fighters with the specified names and franchises', () => {
+  it('has fourteen distinct planned entries with the specified names and franchises', () => {
     expect(ROSTER_PLAN.length).toBe(14);
     expect(new Set(ROSTER_PLAN.map((p) => p.id)).size).toBe(14);
     const names = ROSTER_PLAN.map((p) => p.name);
