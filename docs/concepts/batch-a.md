@@ -1,6 +1,6 @@
 # Original roster, batch A: concepts for review
 
-Status: **concept only. Nothing here is implemented.** Each fighter is built only after these concepts are approved.
+Status: **approved and implemented in the development branch.** This document preserves the original concept brief; the live definitions, moves and procedural art are under `src/characters/ondine/`, `src/characters/oren/` and `tools/bake/characters/`. Batch A was implemented in commit `2b4ff3a` and is registered in the playable roster.
 
 Rule for every fighter in this roster: an original name, personality, silhouette, colour scheme, move set and
 sound. No copies of any planned franchise character, no copyrighted designs, signature moves, likenesses, voices or
@@ -102,9 +102,8 @@ CPU behaviour, effects, unit tests (move data, validation, CPU), and browser che
 
 Each batch is only complete when both fighters pass that checklist. Nothing is marked playable before then.
 
-## Questions for review
+## Implementation note
 
-1. Do the concepts fit the roster? Are the names, mechanics and silhouettes acceptable?
-2. Approve TIDE (pull) and GRAIN (armour and stagger) as new features? Each adds a sim mechanic: a pull force, and
-   a super-armour state for a timed special.
-3. Okay to build batch A as the next step once approved?
+The implemented Ondine palette uses midnight blue, sea-glass blue, ivory and silver to distinguish it from Tenka's teal-and-gold. TIDE and GRAIN are implemented as character-specific gauge payoffs. TIDE enables a stronger pull/surge at full gauge; GRAIN empowers a landed heavy with increased stagger. Oren's Stone Stance uses timed super armour and does not grant invulnerability.
+
+The final implementation and test coverage, rather than this concept text alone, determine playable status.
