@@ -73,6 +73,8 @@ export class FightScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.device.dispose();
       this.hud.dispose();
+      // Drop the debug handle so nothing reads a finished match.
+      delete (window as unknown as { game?: unknown }).game;
     });
     this.input.keyboard?.on('keydown-ESC', () => this.deps.onExit());
     const self = this;

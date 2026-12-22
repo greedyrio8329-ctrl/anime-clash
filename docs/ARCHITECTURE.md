@@ -16,11 +16,11 @@ the code owns it. The rules marked **enforced** have an automated test behind th
 
 ## 1. Technology stack
 
-**Browser game: TypeScript + three.js (WebGL 2) + Web Audio, built with Vite and tested with Vitest.**
+**Browser game: TypeScript + Phaser 3.90 (WebGL with Canvas fallback) + Web Audio, built with Vite and tested with Vitest and Playwright.**
 
 | Need | Choice | Why |
 |---|---|---|
-| Rendering | three.js | A real 3D scene, so depth lanes, perspective camera cuts and lit stages are natural instead of faked. Small enough to own every shader. |
+| Rendering | Phaser 3 | Mature 2D WebGL renderer with a Canvas fallback, sprite and texture management, scenes, input and an MIT licence. Fighters are pixel-art frames, so a 2D renderer fits. Depth is handled in the simulation (Z) and in draw order, not with a 3D scene. |
 | Combat, AI, animation logic | Our own TypeScript, no engine | Fighting games run on frame data. A general physics engine gets in the way of exact, repeatable results. |
 | Audio | Web Audio API | Sample-accurate, runs off the main thread, no library needed. |
 | Build | Vite | Instant reload in development, plain static files in production. Hosts anywhere. |
@@ -30,8 +30,9 @@ the code owns it. The rules marked **enforced** have an automated test behind th
 
 | Option | Verdict |
 |---|---|
-| **three.js** | **Chosen.** WebGL 2 runs in current Chrome, Edge, Firefox and Safari. |
-| Phaser 4 / PixiJS 8 | Excellent 2D renderers, but their cameras are flat. Perspective, depth lanes and cinematic camera moves would have to be rebuilt on top. |
+| **Phaser 3** | **Chosen.** Stable, MIT, WebGL with Canvas fallback, works in current Chrome, Edge, Firefox and Safari. |
+| three.js | Tried first and removed. A 3D scene added camera and lighting work with no gameplay benefit, since the shipped fighters are 2D pixel frames. |
+| PixiJS 8 | Strong 2D renderer, but no scene, input or asset-loader framework, so more glue to write. |
 | Babylon.js | Would work. It is a full engine and we would use a small slice of it. |
 | Unity / Godot web export | Strong editors, but the player downloads a whole engine before the first frame, and the combat core could not be tested as plain code. Worth revisiting only if consoles become the main target. |
 
@@ -72,7 +73,7 @@ flowchart LR
 | `src/characters` | One folder per fighter: stats, moves, unique mechanic | `sim`, `shared` |
 | `src/ai` | CPU decisions | `sim`, `shared` |
 | `src/anim` | Sprite atlases and clip playback | `shared` |
-| `src/render` | three.js scene, camera, lights, post-processing | `anim`, `shared` |
+| `src/render` | Pixel texture and atlas upload, palette rendering | `anim`, `shared` |
 | `src/fx` | Effect library and particles | `render`, `anim`, `shared` |
 | `src/audio` | Synthesised sound bank, mixer, music | `shared` |
 | `src/input` | Keyboard and gamepad to button bits | `sim` (button names only) |
@@ -231,7 +232,7 @@ Rendering and simulation rates are independent: a 144 Hz display gets interpolat
 
 ### What already supports 6v6, and what does not
 
-**Not ready yet:** the simulation's `World` holds exactly two fighters (`f: [Fighter, Fighter]`), the camera is fixed, and the HUD has two slots. Moving to teams means changing those, and no test runs a team battle.
+**Partly ready:** `src/characters/team.ts` already models teams of up to six. The simulation's `World` still holds exactly two fighters (`f: [Fighter, Fighter]`), the camera is fixed, and the HUD has two slots. Moving to teams means changing those, and no test runs a team battle.
 
 **Still to build in phase 3:** team select, teammate commands and AI, multi-target logic, a HUD for 12, camera rules for crowds, and balance.
 
@@ -245,7 +246,14 @@ Nothing in the engine depends on that. A fighter is a data folder (`src/characte
 
 ## Prototype status (what the code does today)
 
-Built and tested: the offline baker (two fighters, effects, stage), the deterministic 1v1 simulation (moves, hit windows, cancels, guard, throws, projectiles, ink zones, fuses, rounds), a CPU opponent, the palette-lit renderer, synthesised sound, a DOM HUD and keyboard input.
+Built and tested:
 
-Not yet built: cinematic sequences (super and ultimate cutscenes play as freeze, flash and hits, without the camera work), dash and chase cancels, armour, socket-driven effect placement, music, gamepad input, the Aseprite importer, and team battles.
+- Engine: Phaser 3 for the game shell, WebGL with Canvas fallback, sprite atlases loaded per fighter.
+- Character system: data-driven definitions in `src/characters/<id>/` with a validator (`validateCharacter`). Two original fighters, Tenka Tamaya and Sumi Hayasaka, each with their own moves, hit reactions, SFX slots and CPU marks.
+- Character select (`src/game/select.ts`), kept separate from the simulation: portrait grid, P1 pick, CPU pick (including Random), fighter preview and stats.
+- Team model (`src/characters/team.ts`): up to six members per side. The simulation is still 1v1.
+- Deterministic 1v1 simulation: moves, hit windows, cancels, guard, throws, projectiles, ink zones, fuses, rounds. The CPU is in `src/sim/cpu.ts`.
+- Palette-lit pixel renderer, synthesised sound, DOM HUD, keyboard input (latched taps).
+- Tests: 48 Vitest tests in 5 files, plus a Playwright browser smoke test (`tests/e2e/smoke.ts`).
 
+Not yet built: cinematic sequences (super and ultimate cutscenes play as freeze, flash and hits, without the camera work), dash and chase cancels, armour, socket-driven effect placement, music, gamepad input, the Aseprite importer, team battles, and a 6v6 simulation.

@@ -8,3 +8,4 @@ public/generated/
 
 # Local test output
 tests/e2e/output/
+.vitest/
