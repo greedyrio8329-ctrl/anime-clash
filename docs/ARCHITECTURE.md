@@ -215,7 +215,7 @@ Both are **listeners**. The simulation emits an id such as `burst.gold` or `swin
 
 Rendering and simulation rates are independent: a 144 Hz display gets interpolated motion, and a slow one drops frames instead of slowing the fight.
 
-**Status:** not yet measured for 12 fighters. The current simulation is 1v1 only. `npm run bench` measures a CPU-vs-CPU 1v1 match: about 3.4 µs per tick on the development sandbox (2 cores, no GPU). Rendering performance has not been measured on real hardware; the test browser uses software rendering.
+**Status:** the simulation and battle scene now support up to twelve simultaneous fighters in 6v6. Unit/simulation coverage and a browser team test exercise the twelve-fighter setup, switching and continued simulation. Do not treat the software-rendered/headless browser FPS as real-device performance: a GPU-backed benchmark on target hardware is still required before claiming the 60 fps target.
 
 ---
 
@@ -223,39 +223,38 @@ Rendering and simulation rates are independent: a 144 Hz display gets interpolat
 
 | Phase | Contents | Done when |
 |---|---|---|
-| **1. Prototype** (this one) | 1v1, two original fighters, one stage, CPU opponent, supers and ultimates, sound, music, HUD | A full match is fun and stable |
-| **2. Combat depth** | Tuning from play sessions, combo trials, replays, control remapping, touch controls, third and fourth fighters | The four play clearly differently and matches are balanced |
-| **3. Teams** | 2v2 and 3v3, then up to 6v6: teammate orders, target switching, assists, tag, revive, crowd-aware camera and HUD | 6v6 holds 60 fps on target hardware and is readable |
-| **4. Content** | More fighters and stages, story or arcade mode, voice, recorded music | A complete single-player game |
+| **1. Prototype** | Playable 1v1, CPU opponent, character selection, four original fighters, move data, supers/ultimates and synthesised SFX | A complete 1v1 loop works and regressions are caught by tests |
+| **2. Combat depth** | Further tuning from play sessions, combo trials, replays, control remapping, touch/controller support, CPU difficulty and balance | Fighters are distinct and matchups are reasonably balanced |
+| **3. Teams (core implemented)** | Team simulation and battle presentation from 1v1 through 6v6, player switching, CPU teammates/opponents and per-fighter health | All team sizes remain stable, readable and performant on target hardware |
+| **4. Content** | More original fighters and stages; authorised integrations only where appropriate rights and assets exist; story or arcade mode | A complete single-player game |
 | **5. Online** | Rollback netcode, matchmaking, spectating, ranked | Playable across typical home connections |
-| **6. Release** | Balance, accessibility, localisation, store builds | Ship |
+| **6. Release** | Balance, accessibility, localisation, packaging and release checks | Explicitly approved release |
 
-### What already supports 6v6, and what does not
+### What already supports 6v6, and what still needs work
 
-**Partly ready:** `src/characters/team.ts` already models teams of up to six. The simulation's `World` still holds exactly two fighters (`f: [Fighter, Fighter]`), the camera is fixed, and the HUD has two slots. Moving to teams means changing those, and no test runs a team battle.
+**Implemented:** the simulation accepts teams up to six per side; the fight scene, HUD and team controller handle multiple fighters; player switching and CPU team behaviour are present. `tests/team.test.ts` exercises team setup, switching, knockouts, victory rules, CPU focus/assists, spacing and determinism. `tests/e2e/team.ts` provides a browser-level 6v6 check.
 
-**Still to build in phase 3:** team select, teammate commands and AI, multi-target logic, a HUD for 12, camera rules for crowds, and balance.
+**Still needs validation and polish:** CPU difficulty and team balance, crowd-camera tuning, dense-effect readability, accessibility and real-hardware GPU performance. A passing headless/SwiftShader run proves the test scenario works in that environment, not a 60 fps hardware target.
 
 ---
 
 ## 8. Characters and licensing
 
-The vision is "actual anime characters". Characters from existing series belong to their rights holders, so this repository contains only **original** fighters, designed for this project.
+The long-term concept includes ten named franchise-character entries, but they are currently plan metadata only and are not in the playable roster. This branch's four playable fighters—Tenka Tamaya, Sumi Hayasaka, Ondine Marr and Oren Pell—are original characters with project-specific designs, moves, animation and synthesised sound.
 
-Roster status, the twelve-fighter plan and the licence process are in `docs/ROSTER.md`. Franchise fighters stay locked until a licence record and its document exist.
+The current plan has 14 entries (4 playable originals and 10 locked franchise slots); see `docs/ROSTER.md` and `src/characters/plan.ts`. The `LICENCES` list is empty. Do not confuse a planned/locked select-screen entry with an implemented fighter.
 
-Nothing in the engine depends on that. A fighter is a data folder (`src/characters/<id>/`) plus an atlas, so officially licensed or user-supplied characters can be added later without engine work. Both prototype fighters, Tenka Tamaya and Sumi Hayasaka, are original, with their own names, looks, moves and sound.
+## Current implementation status
 
-## Prototype status (what the code does today)
+Verified on the development branch as of commit `204edc8` (the documentation updates that follow this commit require their own CI run):
 
-Built and tested:
+- **Engine:** Phaser 3, TypeScript and Vite; WebGL with Canvas fallback.
+- **Playable roster:** four original fighters—Tenka Tamaya, Sumi Hayasaka, Ondine Marr and Oren Pell. Each has a definition, move data, reactions, SFX slots, CPU preferences and baked procedural character art.
+- **Character selection:** portraits, previews, stats, style descriptions, Player 1 pick, CPU pick and Random. Ten franchise names are visible only as locked plan entries; they are not playable.
+- **Combat:** frame-data moves, hit windows, cancels, guard, throws, projectiles, zones, pull force, timed armour, gauge payoffs, hit reactions and round/match rules.
+- **Teams:** simulation and presentation support 1v1 through 6v6, with up to twelve simultaneous fighters, team CPU behaviour and active-fighter switching.
+- **Visual/audio presentation:** pixel atlases, synthesised sound, hit-stop, shake, camera effects and timed battlefield aftermath with effect budgets and cleanup.
+- **Testing at commit `204edc8`:** GitHub Actions reported 154 Vitest tests passing across 11 files, typecheck and production build passing, and the basic browser smoke suite passing. Team and roster browser scripts exist; CI coverage is being expanded to run them. This result predates the documentation/CI edits in this follow-up.
+- **Known verification gaps:** no real-hardware GPU benchmark; the preview is protected by Vercel and has not been browser-tested here. CPU team balance and crowded 6v6 readability still need real playtesting. Some legacy character sequence data is not dispatched by the runtime; see `docs/issues/unused-sequences.md`.
 
-- Engine: Phaser 3 for the game shell, WebGL with Canvas fallback, sprite atlases loaded per fighter.
-- Character system: data-driven definitions in `src/characters/<id>/` with a validator (`validateCharacter`). Two original fighters, Tenka Tamaya and Sumi Hayasaka, each with their own moves, hit reactions, SFX slots and CPU marks.
-- Character select (`src/game/select.ts`), kept separate from the simulation: portrait grid, P1 pick, CPU pick (including Random), fighter preview and stats.
-- Team model (`src/characters/team.ts`): up to six members per side. The simulation is still 1v1.
-- Deterministic 1v1 simulation: moves, hit windows, cancels, guard, throws, projectiles, ink zones, fuses, rounds. The CPU is in `src/sim/cpu.ts`.
-- Palette-lit pixel renderer, synthesised sound, DOM HUD, keyboard input (latched taps).
-- Tests: 48 Vitest tests in 5 files, plus a Playwright browser smoke test (`tests/e2e/smoke.ts`).
-
-Not yet built: cinematic sequences (super and ultimate cutscenes play as freeze, flash and hits, without the camera work), dash and chase cancels, armour, socket-driven effect placement, music, gamepad input, the Aseprite importer, team battles, and a 6v6 simulation.
+The current code status is authoritative; older prototype-phase descriptions elsewhere in this document should not be used as a statement of current implementation.
