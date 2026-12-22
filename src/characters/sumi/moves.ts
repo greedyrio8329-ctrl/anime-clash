@@ -188,10 +188,10 @@ export const sequences: Record<string, SequenceDef> = {
       { at: 0, do: 'move', who: 'v', x: 150, y: 0, over: 10 }, { at: 0, do: 'move', who: 'a', x: 0, y: 0, over: 10 }, { at: 4, do: 'sfx', id: 'charge.ink' },
       ...[22, 40, 58].flatMap((at): SequenceDef['steps'][number][] => [{ at, do: 'cue', id: 'ink.flourish', who: 'a' }, { at, do: 'sfx', id: 'brush.heavy' }]),
       { at: 78, do: 'shot', id: 'serpent' }, { at: 78, do: 'cue', id: 'serpent' }, { at: 78, do: 'sfx', id: 'serpent' }, { at: 78, do: 'anim', who: 'a', clip: 'ULcommand' },
+      { at: 126, do: 'anim', who: 'v', clip: 'launched' },
       ...[126, 138, 150, 162, 174, 186].flatMap((at, i): SequenceDef['steps'][number][] => [
         { at, do: 'hit', dmg: 24, strength: 'medium', fx: 'inkcut.big', stop: 0 }, { at, do: 'shake', power: 5 }, { at, do: 'sfx', id: 'ink.splash' }, { at, do: 'move', who: 'v', x: 150 + (i % 2 ? 9 : -9), y: 12 + i * 15, over: 8 },
       ]),
-      { at: 126, do: 'anim', who: 'v', clip: 'launched' },
       { at: 204, do: 'cue', id: 'hush' }, { at: 204, do: 'shot', id: 'seal' }, { at: 204, do: 'anim', who: 'a', clip: 'ULseal' },
       { at: 236, do: 'cue', id: 'impact' }, { at: 236, do: 'cue', id: 'bigseal', who: 'v', y: 70 }, { at: 236, do: 'sfx', id: 'stamp.big' }, { at: 236, do: 'shake', power: 16 },
       { at: 236, do: 'hit', dmg: 226, strength: 'massive', fx: 'sealburst', stop: 28 },
