@@ -25,6 +25,7 @@
     "test:e2e:aftermath": "tsx tests/e2e/aftermath.ts",
     "test:e2e:roster": "tsx tests/e2e/roster.ts",
     "test:e2e:layout": "tsx tests/e2e/layout.ts",
+    "test:e2e:perf": "tsx tests/e2e/perf.ts",
     "bench": "tsx tests/bench/sim.bench.ts"
   },
   "dependencies": {
