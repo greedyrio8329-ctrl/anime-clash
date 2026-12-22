@@ -24,6 +24,11 @@ export interface FightDeps {
   atlases: ReadonlyMap<string, LoadedAtlas>;
   teams: Teams;
   seed: number;
+  /**
+   * Test-only fixture. 'full-meter' starts the lead fighter of side 0 with a full gauge, so a browser test can
+   * reach an ultimate. It changes no move, cost or character value. Set from the URL in main.ts.
+   */
+  fixture?: 'full-meter';
   hud: HTMLElement;
   flash: HTMLElement | null;
   onExit: () => void;
@@ -65,6 +70,8 @@ export class FightScene extends Phaser.Scene {
   readonly stats = {
     ticks: 0, fps: 0, sprites: 0, effects: 0, fighters: 0, tickMs: 0, tickMsMax: 0, updateMs: 0, updateMsMax: 0,
     marks: 0, particles: 0, shakesDropped: 0, evicted: 0, cinematics: 0,
+    /** Aftermath detail: energy marks, super and ultimate payouts, landed ultimate hits, and the test fixture in use. */
+    energy: 0, epics: 0, ultimates: 0, ultFlashes: 0, fixture: '' as string,
   };
   private aftermath!: Aftermath;
   private aftGfx!: Phaser.GameObjects.Graphics;
@@ -103,6 +110,11 @@ export class FightScene extends Phaser.Scene {
     const defs = teams.map((side) => side.map((id) => character(id))) as [CharacterDef[], CharacterDef[]];
     this.leads = [defs[0][0]!, defs[1][0]!];
     this.world = makeBattle(defs, this.deps.seed);
+    if (this.deps.fixture === 'full-meter') {
+      const lead = this.world.f[0]!;
+      lead.meter = lead.def.mechanic.max;
+      this.stats.fixture = 'full-meter';
+    }
     this.ctl = makeControl(this.world, this.deps.seed);
     this.framed = defs[0].length > 1 || defs[1].length > 1;
     this.device = new Keyboard();
@@ -184,6 +196,7 @@ export class FightScene extends Phaser.Scene {
         if (e.kind === 'super' || e.kind === 'ultimate') {
           this.cine.activate(e.kind, leaderOf(w, e.by)?.x ?? 0, w.tick);
           this.stats.cinematics++;
+          if (e.kind === 'ultimate') this.stats.ultFlashes++;
         }
         break;
       case 'hit':
@@ -326,7 +339,10 @@ export class FightScene extends Phaser.Scene {
     this.aftGfx.clear();
     drawAftermath(this.aftGfx, this.aftermath.marks, this.aftermath.particles, w.tick);
     const as = this.aftermath.stats();
-    this.stats.marks = as.cracks + as.craters + as.shocks;
+    this.stats.marks = as.cracks + as.craters + as.shocks + as.energy;
+    this.stats.energy = as.energy;
+    this.stats.epics = this.aftermath.epics;
+    this.stats.ultimates = this.aftermath.landed.ultimate;
     this.stats.particles = as.dust + as.debris;
     this.stats.evicted = as.evicted;
     this.stats.shakesDropped = this.shakes.dropped;

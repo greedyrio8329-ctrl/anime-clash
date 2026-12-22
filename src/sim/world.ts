@@ -96,10 +96,10 @@ export type Event =
   | { t: 'fx'; id: string; x: number; y: number; z: number; facing: 1 | -1; by: 0 | 1 }
   | { t: 'sfx'; id: string; by?: 0 | 1 }
   | { t: 'shake'; power: number }
-  | { t: 'hit'; by: 0 | 1; victim: 0 | 1; from: number; to: number; strength: string; dmg: number; blocked: boolean; combo: number; x: number; z: number }
+  | { t: 'hit'; by: 0 | 1; victim: 0 | 1; from: number; to: number; strength: string; dmg: number; blocked: boolean; combo: number; x: number; z: number; move?: MoveDef['kind'] }
   | { t: 'ko'; who: number; side: 0 | 1; x: number; z: number }
   | { t: 'clash'; x: number; y: number; z: number }
-  | { t: 'flash'; frames: number; by: 0 | 1; kind: MoveDef['kind'] }
+  | { t: 'flash'; frames: number; by: 0 | 1; kind: MoveDef['kind']; x: number; z: number }
   | { t: 'round'; winner: 0 | 1 | null; over: boolean; match: 0 | 1 | null }
   | { t: 'start'; round: number };
 
@@ -303,7 +303,7 @@ function startMove(w: World, f: Fighter, m: MoveDef, consume: string | null): vo
   if (m.flash) {
     w.freeze = m.flash;
     f.flashed = true;
-    w.events.push({ t: 'flash', frames: m.flash, by: f.side, kind: m.kind });
+    w.events.push({ t: 'flash', frames: m.flash, by: f.side, kind: m.kind, x: f.x, z: f.z });
   }
   if (consume) for (const k of Object.keys(f.buf)) if (k !== consume) delete f.buf[k];
   f.buf = {};
@@ -339,6 +339,8 @@ interface Contact {
 function resolve(w: World, c: Contact, mutual: boolean): void {
   const { att, vic, hit: h } = c;
   const away = Math.sign(vic.x - att.x) || att.facing;
+  // The attacker's move kind, for effects only. Read-only: it does not change any combat value.
+  const moveKind = att.move?.kind;
   const blockable = vic.y <= 0 && vic.state !== 'attack' && (vic.holdBack && Math.sign(att.x - vic.x) === vic.facing);
   att.contact = true;
   att.lastHitT = w.tick;
@@ -359,7 +361,7 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
     w.freeze = Math.max(w.freeze, h.stop - 2);
     att.victimHit = true;
     fxAt(w, vic, 'guard', 0, 60);
-    w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg: 0, blocked: true, combo: 0, x: c.x, z: c.z });
+    w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg: 0, blocked: true, combo: 0, x: c.x, z: c.z, move: moveKind });
     w.events.push({ t: 'sfx', id: 'hit.light' });
     w.events.push({ t: 'shake', power: 1 });
     return;
@@ -404,7 +406,7 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
   w.events.push({ t: 'fx', id: 'spark', x: c.x || sx, y: c.y, z: c.z, facing: att.facing, by: att.side });
   w.events.push({ t: 'sfx', id: `hit.${h.strength}`, by: att.side });
   w.events.push({ t: 'shake', power: { light: 1, medium: 2, heavy: 3, massive: 5 }[h.strength] ?? 2 });
-  w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg, blocked: false, combo: vic.hitsTaken, x: c.x, z: c.z });
+  w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg, blocked: false, combo: vic.hitsTaken, x: c.x, z: c.z, move: moveKind });
   void mutual;
 }
 

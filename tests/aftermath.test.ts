@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { roster } from '../src/characters/index.ts';
-import { Aftermath, CRACK_TTL, CRATER_TTL, DEBRIS_TTL, DUST_TTL, MARK_TOTAL, PARTICLE_TOTAL } from '../src/fx/aftermath.ts';
+import {
+  Aftermath, CRACK_TTL, CRATER_TTL, DEBRIS_TTL, DUST_TTL, EPIC_GAP, MARK_BUDGET, MARK_TOTAL, PARTICLE_BUDGET, PARTICLE_TOTAL,
+  ENERGY_TTL, intensityOf,
+} from '../src/fx/aftermath.ts';
 import { Lifecycle, type Timed } from '../src/fx/lifecycle.ts';
 import { CinematicCamera, NO_BEAT, SUPER_BEAT_TICKS, ULTIMATE_BEAT_TICKS, ShakeGate } from '../src/fx/camera.ts';
 import { advance, makeControl } from '../src/sim/control.ts';
@@ -52,11 +55,13 @@ describe('lifecycle budgets', () => {
 });
 
 describe('aftermath from events', () => {
-  it('a light or medium hit leaves nothing (the spark effect already covers it)', () => {
+  it('a light or medium hit leaves only a few dust puffs and no ground marks', () => {
     const a = new Aftermath(1);
     a.onEvent(hit('light'), 0);
     a.onEvent(hit('medium'), 0);
-    expect(a.marks.length + a.particles.length).toBe(0);
+    expect(a.marks.length).toBe(0);
+    expect(a.particles.length).toBeGreaterThan(0);
+    expect(a.particles.length).toBeLessThanOrEqual(4);
   });
 
   it('a blocked hit leaves nothing, even a massive one', () => {
@@ -259,6 +264,120 @@ describe('six versus six aftermath from a real battle', () => {
     expect(maxParticles).toBeLessThanOrEqual(PARTICLE_TOTAL);
     // Stop the battle and let the longest-lived effect expire.
     for (let t = w.tick + 1; t <= w.tick + CRATER_TTL + DEBRIS_TTL + 40; t++) a.step(t);
+    expect(a.marks.length + a.particles.length).toBe(0);
+  });
+});
+
+
+const landed = (strength: string, by: 0 | 1, move?: 'light' | 'special' | 'super' | 'ultimate', x = 10): Event =>
+  ({ t: 'hit', by, victim: by === 0 ? 1 : 0, from: 0, to: 2, strength, dmg: 50, blocked: false, combo: 1, x, z: 2, move }) as Event;
+
+describe('intensity tiers', () => {
+  it('maps strength and move kind to a tier, with move kind taking priority', () => {
+    expect(intensityOf('light', 'light')).toBe('normal');
+    expect(intensityOf('medium', undefined)).toBe('normal');
+    expect(intensityOf('heavy', 'heavy')).toBe('heavy');
+    expect(intensityOf('massive', 'light')).toBe('massive');
+    expect(intensityOf('light', 'special')).toBe('special');
+    expect(intensityOf('heavy', 'super')).toBe('super');
+    expect(intensityOf('massive', 'ultimate')).toBe('ultimate');
+  });
+
+  it('each tier leaves a larger set than the one below it', () => {
+    const count = (ev: Event): number => {
+      const a = new Aftermath(7);
+      a.onEvent(ev, 0);
+      return a.marks.length * 10 + a.particles.length;
+    };
+    const normal = count(landed('light', 0, 'light'));
+    const heavy = count(landed('heavy', 0));
+    const massive = count(landed('massive', 0));
+    const special = count(landed('light', 0, 'special'));
+    const ultimate = count(landed('massive', 0, 'ultimate'));
+    expect(normal).toBeLessThan(heavy);
+    expect(heavy).toBeLessThan(massive);
+    expect(special).toBeGreaterThan(heavy);
+    expect(ultimate).toBeGreaterThan(massive);
+    expect(ultimate).toBeGreaterThan(special);
+  });
+
+  it('a special leaves lingering energy in the attacker\'s colour', () => {
+    const a = new Aftermath(3);
+    a.onEvent(landed('light', 1, 'special'), 0);
+    const energy = a.marks.filter((m) => m.kind === 'energy');
+    expect(energy.length).toBe(1);
+    expect(energy[0]!.side).toBe(1);
+    expect(energy[0]!.ttl).toBe(ENERGY_TTL);
+  });
+});
+
+describe('super and ultimate payouts', () => {
+  it('an ultimate pays its large set once; further hits of the same activation are only specials', () => {
+    const a = new Aftermath(5);
+    a.onEvent(landed('massive', 0, 'ultimate'), 100);
+    const afterFirst = a.marks.length;
+    a.onEvent(landed('massive', 0, 'ultimate'), 110);
+    a.onEvent(landed('massive', 0, 'ultimate'), 120);
+    expect(a.epics).toBe(1);
+    expect(a.landed.ultimate).toBe(1);
+    expect(a.landed.special).toBe(2);
+    expect(a.marks.length).toBeLessThanOrEqual(afterFirst + 4);
+  });
+
+  it('a new activation after the gap pays out again', () => {
+    const a = new Aftermath(5);
+    a.onEvent(landed('massive', 0, 'ultimate'), 100);
+    a.onEvent(landed('massive', 0, 'ultimate'), 100 + EPIC_GAP + 1);
+    expect(a.epics).toBe(2);
+  });
+
+  it('the two sides do not share the once-per-activation rule', () => {
+    const a = new Aftermath(5);
+    a.onEvent(landed('heavy', 0, 'super'), 50);
+    a.onEvent(landed('heavy', 1, 'super'), 51);
+    expect(a.epics).toBe(2);
+  });
+
+  it('an ultimate staggers three shockwaves, so they do not all appear at once', () => {
+    const a = new Aftermath(9);
+    a.onEvent(landed('massive', 0, 'ultimate'), 0);
+    const shocks = a.marks.filter((m) => m.kind === 'shock');
+    expect(shocks.length).toBe(3);
+    expect(new Set(shocks.map((m) => m.born)).size).toBe(3);
+    expect(a.marks.filter((m) => m.kind === 'crack').length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('a whiffed super or ultimate leaves nothing, because the payout needs a landed hit', () => {
+    const a = new Aftermath(9);
+    a.step(10);
+    expect(a.marks.length + a.particles.length).toBe(0);
+    expect(a.epics).toBe(0);
+  });
+});
+
+describe('budgets under heavy spam', () => {
+  it('a long run of ultimates and specials from both sides never exceeds the budgets, then clears', () => {
+    const a = new Aftermath(11);
+    let peakMarks = 0, peakParticles = 0;
+    let t = 0;
+    for (; t < 60 * 60; t++) {
+      if (t % 3 === 0) a.onEvent(landed('massive', (t / 3) % 2 === 0 ? 0 : 1, 'ultimate', (t % 9) * 20 - 80), t);
+      if (t % 5 === 0) a.onEvent(landed('massive', t % 2 === 0 ? 0 : 1, 'special', (t % 7) * 20 - 60), t);
+      a.step(t);
+      peakMarks = Math.max(peakMarks, a.marks.length);
+      peakParticles = Math.max(peakParticles, a.particles.length);
+      for (const kind of Object.keys(MARK_BUDGET) as Array<keyof typeof MARK_BUDGET>) {
+        expect(a.marks.filter((m) => m.kind === kind).length).toBeLessThanOrEqual(MARK_BUDGET[kind].max);
+      }
+      for (const kind of Object.keys(PARTICLE_BUDGET) as Array<keyof typeof PARTICLE_BUDGET>) {
+        expect(a.particles.filter((p) => p.kind === kind).length).toBeLessThanOrEqual(PARTICLE_BUDGET[kind].max);
+      }
+    }
+    expect(peakMarks).toBeLessThanOrEqual(MARK_TOTAL);
+    expect(peakParticles).toBeLessThanOrEqual(PARTICLE_TOTAL);
+    expect(a.stats().evicted).toBeGreaterThan(0);
+    // Stop the spam and let everything expire.
+    for (let k = 0; k < 60 * 20; k++) a.step(t + k);
     expect(a.marks.length + a.particles.length).toBe(0);
   });
 });

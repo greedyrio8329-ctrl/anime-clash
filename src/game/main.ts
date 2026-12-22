@@ -90,6 +90,7 @@ function begin(teams: { p1: string[]; cpu: string[] }): void {
     atlases,
     teams: [teams.p1, teams.cpu],
     seed: Math.floor(Math.random() * 1e9),
+    fixture: new URLSearchParams(location.search).get('fixture') === 'full-meter' ? 'full-meter' : undefined,
     hud,
     flash,
     onExit: () => setTimeout(exit, 0),
