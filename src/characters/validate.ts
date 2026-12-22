@@ -43,10 +43,25 @@ export function validateCharacter(def: CharacterDef, clips: ReadonlySet<string> 
     if (!BUTTONS.has(cmd.btn)) bad(`command names unknown button ${cmd.btn}`);
   }
 
-  for (const seq of Object.values(def.sequences)) {
-    for (const op of seq.steps) {
+  for (const [key, seq] of Object.entries(def.sequences)) {
+    if (seq.id !== key) bad(`sequence key ${key} does not match its id ${seq.id}`);
+    if (!Number.isFinite(seq.len) || seq.len <= 0) bad(`sequence ${seq.id} has no positive length`);
+    let lastAt = -1;
+    for (let i = 0; i < seq.steps.length; i++) {
+      const op = seq.steps[i]!;
+      if (!Number.isInteger(op.at) || op.at < 0 || op.at > seq.len) {
+        bad(`sequence ${seq.id} step ${i} has tick ${op.at} outside 0..${seq.len}`);
+      }
+      if (op.at < lastAt) bad(`sequence ${seq.id} steps are not in chronological order at step ${i}`);
+      lastAt = op.at;
       if (op.do === 'anim' && clips && !clips.has(op.clip)) bad(`sequence ${seq.id} uses missing clip ${op.clip}`);
       if (op.do === 'hook' && !HOOKS.has(op.id)) bad(`sequence ${seq.id} uses unknown hook ${op.id}`);
+      if (op.do === 'move' && op.over !== undefined && (!Number.isFinite(op.over) || op.over <= 0)) {
+        bad(`sequence ${seq.id} step ${i} has a non-positive move duration`);
+      }
+      if (op.do === 'hit' && (!Number.isFinite(op.dmg) || op.dmg < 0 || !op.fx)) {
+        bad(`sequence ${seq.id} step ${i} has invalid hit presentation data`);
+      }
     }
   }
 
