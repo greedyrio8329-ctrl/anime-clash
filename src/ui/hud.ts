@@ -92,11 +92,11 @@ export class Hud {
 function panelHtml(side: 0 | 1, defs: readonly CharacterDef[]): string {
   const title = defs.length === 1 ? defs[0]!.name : `${side === 0 ? 'YOUR TEAM' : 'CPU TEAM'} · ${defs.length}`;
   const rows = defs.length > 1
-    ? `<ul class="members">${defs.map((d, k) => `<li class="mem" data-slot="${k}"><span class="mname" style="--c:${TEAM_COLOR[side]}">${d.name}</span><span class="mbar"><span class="mhp"></span></span></li>`).join('')}</ul>`
+    ? `<ul class="members">${defs.map((d, k) => `<li class="mem" data-slot="${k}" style="--c:${TEAM_COLOR[side]}" title="${d.name}"><span class="mname">${d.name}</span><span class="mbar"><span class="mhp"></span></span></li>`).join('')}</ul>`
     : '';
   const cls = side === 0 ? 'left' : 'right';
   return `<div class="side ${cls}" data-side="${side}">
-          <div class="name">${title}</div>
+          <div class="name" style="color:${TEAM_COLOR[side]}" title="${title}">${title}</div>
           <div class="bar"><div class="hp"></div><div class="ghost"></div></div>
           <div class="meter"><div class="fill"></div></div>
           <div class="mech"></div>

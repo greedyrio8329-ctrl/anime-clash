@@ -7,6 +7,7 @@ import { Effects } from '../fx/director.ts';
 import { Keyboard } from '../input/keyboard.ts';
 import type { InputSource } from '../input/source.ts';
 import { type Draw, SpriteRenderer, VIEW_CENTER, ZOOM } from '../render/renderer.ts';
+import { BAR_H, BAR_STEP, BAR_W, barLevels } from '../render/bars.ts';
 import { addAtlasTexture } from '../render/textures.ts';
 import { advance, makeControl, playerOf, type Control } from '../sim/control.ts';
 import { TPS, type CharacterDef } from '../sim/types.ts';
@@ -35,6 +36,7 @@ const GAME_WIDTH = 1620;
 const FRAME_MARGIN = 220;
 const MIN_ZOOM = 2.2;
 
+
 /**
  * One match as a Phaser scene, for any team sizes. A fixed 60 Hz simulation runs inside Phaser's loop; each
  * frame draws the current state. The simulation and the team controller are the only things that change game
@@ -57,7 +59,7 @@ export class FightScene extends Phaser.Scene {
   private camX = VIEW_CENTER.x;
   private camZoom = ZOOM;
   /** Live numbers for the performance check. `tickMs` is a moving average of simulation time per tick. */
-  readonly stats = { ticks: 0, fps: 0, sprites: 0, effects: 0, fighters: 0, tickMs: 0, tickMsMax: 0 };
+  readonly stats = { ticks: 0, fps: 0, sprites: 0, effects: 0, fighters: 0, tickMs: 0, tickMsMax: 0, updateMs: 0, updateMsMax: 0 };
 
   constructor(private readonly deps: FightDeps) {
     super({ key: 'fight' });
@@ -111,10 +113,13 @@ export class FightScene extends Phaser.Scene {
         return self.ctl;
       },
       stats: this.stats,
+      /** CSS-pixel box of a fighter's body on screen, for layout checks. Null when the index is unknown. */
+      screenBox: (i: number) => self.screenBox(i),
     };
   }
 
   override update(time: number, delta: number): void {
+    const t0 = performance.now();
     if (!this.ended) {
       this.acc += delta / 1000;
       const dtick = 1 / TPS;
@@ -129,6 +134,10 @@ export class FightScene extends Phaser.Scene {
     this.drawMarks();
     this.stats.fps = Math.round(this.game.loop.actualFps);
     this.hud.update(this.world, time);
+    // CPU time spent in this frame's update (simulation ticks, drawing and HUD), not counting the GPU.
+    const ms = performance.now() - t0;
+    this.stats.updateMs += (ms - this.stats.updateMs) * 0.05;
+    this.stats.updateMsMax = Math.max(this.stats.updateMsMax * 0.995, ms);
   }
 
   /** One simulation tick, plus turning its events into effects, sound and camera. */
@@ -217,7 +226,8 @@ export class FightScene extends Phaser.Scene {
 
   /**
    * Ground rings in team colour, a health bar over each living fighter, a marker on the player's fighter,
-   * and a red ring on the foe that fighter is facing. Drawn with Phaser graphics, so no per-fighter sprites.
+   * and a red ring on the foe that fighter is facing. Bars that would overlap sideways are stacked higher, so
+   * every fighter's health stays readable in a crowd. Drawn with Phaser graphics, so no per-fighter sprites.
    */
   private drawMarks(): void {
     const g = this.marks;
@@ -225,28 +235,46 @@ export class FightScene extends Phaser.Scene {
     const w = this.world;
     const primary = playerOf(w, 0);
     const focus = primary ? targetOf(w, primary) : null;
+    const level = barLevels(w.f.filter((f) => f.state !== 'ko'));
     for (const f of w.f) {
       const col = TEAM_COLOR[f.side];
       const down = f.state === 'ko';
       g.lineStyle(2, col, down ? 0.25 : 0.85);
       g.strokeEllipse(f.x, -f.y, 36, 10);
       if (down) continue;
-      const top = -(f.y + f.def.stats.height + 18);
-      const bw = 30;
+      const top = -(f.y + f.def.stats.height + 18) - (level.get(f.index) ?? 0) * BAR_STEP;
       const frac = Math.max(0, Math.min(1, f.hp / f.def.stats.hp));
-      g.fillStyle(0x000000, 0.65);
-      g.fillRect(f.x - bw / 2 - 1, top - 1, bw + 2, 5);
+      g.fillStyle(0x000000, 0.75);
+      g.fillRect(f.x - BAR_W / 2 - 1, top - 1, BAR_W + 2, BAR_H + 2);
       g.fillStyle(col, 1);
-      g.fillRect(f.x - bw / 2, top, bw * frac, 3);
+      g.fillRect(f.x - BAR_W / 2, top, BAR_W * frac, BAR_H);
       if (f === primary) {
         g.fillStyle(PLAYER_MARK, 1);
-        g.fillTriangle(f.x - 5, top - 9, f.x + 5, top - 9, f.x, top - 3);
+        g.fillTriangle(f.x - 4, top - 8, f.x + 4, top - 8, f.x, top - 3);
       }
       if (focus && f === focus) {
         g.lineStyle(2, FOCUS_MARK, 1);
         g.strokeEllipse(f.x, -f.y, 52, 16);
       }
     }
+  }
+
+  /** The fighter's body as a box in CSS pixels of the page: its feet, its head, and its width. */
+  private screenBox(i: number): { left: number; right: number; top: number; bottom: number } | null {
+    const f = this.world.f[i];
+    const canvas = this.game.canvas;
+    if (!f || !canvas) return null;
+    const v = this.cameras.main.worldView;
+    const r = canvas.getBoundingClientRect();
+    const px = (wx: number): number => r.left + ((wx - v.x) / v.width) * r.width;
+    const py = (wy: number): number => r.top + ((wy - v.y) / v.height) * r.height;
+    const half = 34;
+    return {
+      left: px(f.x - half),
+      right: px(f.x + half),
+      top: py(-(f.y + f.def.stats.height)),
+      bottom: py(-f.y),
+    };
   }
 
   private drawFrame(): void {

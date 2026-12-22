@@ -118,5 +118,15 @@ function exit(): void {
 }
 
 const help = document.getElementById('help');
+const helpHint = document.getElementById('help-hint');
+/** The keys panel is hidden during fights so it never covers the battlefield. H (or the hint) opens it. */
+function toggleHelp(): void {
+  const open = document.body.classList.toggle('show-help');
+  helpHint?.setAttribute('aria-expanded', String(open));
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyH' && !e.repeat) toggleHelp();
+});
+helpHint?.addEventListener('click', toggleHelp);
 if (help) help.innerHTML = Keyboard.help.map(([k, v]) => `<div><kbd>${k}</kbd> ${v}</div>`).join('');
 void boot();
