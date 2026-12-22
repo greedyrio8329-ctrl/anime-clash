@@ -11,6 +11,8 @@ export const TPS = 60;
 export const Btn = {
   LEFT: 1, RIGHT: 2, UP: 4, DOWN: 8,
   LIGHT: 16, HEAVY: 32, SPECIAL: 64, JUMP: 128, GUARD: 256, DASH: 512, THROW: 1024, SUPER: 2048,
+  /** Hands control to the next living teammate. */
+  SWITCH: 4096,
 } as const;
 export type InputFrame = number;
 

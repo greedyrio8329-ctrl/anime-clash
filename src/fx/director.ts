@@ -1,6 +1,9 @@
 import type { Draw } from '../render/renderer.ts';
 import { FX } from './catalog.ts';
 
+/** Most effects alive at once. Beyond this, the oldest one-shot effect is dropped to keep the battle readable. */
+export const MAX_LIVE = 120;
+
 /** A live effect: a clip started at `born` (sim tick) and played until it ends. */
 interface Live {
   sheet: 'fx';
@@ -26,6 +29,11 @@ export class Effects {
   spawn(id: string, x: number, y: number, z: number, facing: 1 | -1, tick: number): void {
     const e = FX[id] ?? FX.spark!;
     const len = this.lengthOf(e.clip);
+    // Keep the screen readable with many fighters: past the cap, the oldest one-shot effect makes way.
+    if (this.items.length >= MAX_LIVE) {
+      const k = this.items.findIndex((i) => !i.loop);
+      if (k >= 0) this.items.splice(k, 1);
+    }
     this.items.push({
       sheet: 'fx', clip: e.clip, fam: e.fam ?? 0, scale: e.scale ?? 1, born: tick, loop: !!e.loop, len, x, y, z, facing,
     });

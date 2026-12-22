@@ -1,5 +1,5 @@
 import type { CharacterDef } from '../sim/types.ts';
-import { emptyTeam, teamOf, type Team } from '../characters/team.ts';
+import { buildTeam, TEAM_SIZES } from '../characters/team.ts';
 import { SpriteSheet } from './sprite-sheet.ts';
 
 /** One roster entry as the select screen sees it: its definition, its art, and whether it can be fought with. */
@@ -13,8 +13,8 @@ export interface FighterEntry {
 export interface SelectDeps {
   root: HTMLElement;
   entries: readonly FighterEntry[];
-  /** Called once both sides are chosen. The CPU id is already resolved (random becomes a real id). */
-  onFight: (player: string, cpu: string) => void;
+  /** Called once both sides are chosen. Each side lists its fighter ids in fight order. */
+  onFight: (teams: { p1: string[]; cpu: string[] }) => void;
 }
 
 /** Display ceilings for the stat bars. Fixed across the roster so two fighters compare fairly. */
@@ -40,6 +40,8 @@ export class CharacterSelect {
   private readonly previewInfo: HTMLElement;
   private readonly header: HTMLElement;
   private readonly teams: { p1: HTMLElement; cpu: HTMLElement };
+  /** Team size per side, 1 to 6. Chosen with the buttons or the number keys (Shift + number for the CPU). */
+  private sizes: { p1: number; cpu: number } = { p1: 1, cpu: 1 };
   private readonly onKey = (e: KeyboardEvent): void => this.key(e);
 
   constructor(private readonly deps: SelectDeps) {
@@ -56,10 +58,10 @@ export class CharacterSelect {
           </aside>
         </div>
         <footer class="sel-teams">
-          <div class="team" data-side="p1"><h3>PLAYER 1 TEAM</h3><div class="slots"></div></div>
-          <div class="team" data-side="cpu"><h3>CPU TEAM</h3><div class="slots"></div></div>
+          <div class="team" data-side="p1"><h3>PLAYER 1 TEAM <span class="sizes" data-side="p1"></span></h3><div class="slots"></div></div>
+          <div class="team" data-side="cpu"><h3>CPU TEAM <span class="sizes" data-side="cpu"></span></h3><div class="slots"></div></div>
         </footer>
-        <p class="sel-keys">← → move · Enter / click choose · Esc back · team slots 2–6 open with 6 v 6</p>
+        <p class="sel-keys">← → move · Enter / click choose · Esc back · 1–6 your team size · Shift + 1–6 CPU team size</p>
       </section>`;
     const q = <T extends HTMLElement>(s: string): T => {
       const el = root.querySelector<T>(s);
@@ -70,6 +72,19 @@ export class CharacterSelect {
     this.previewCanvas = q<HTMLCanvasElement>('.sel-preview');
     this.previewInfo = q('.sel-info');
     this.teams = { p1: q('.team[data-side="p1"] .slots'), cpu: q('.team[data-side="cpu"] .slots') };
+    for (const side of ['p1', 'cpu'] as const) {
+      const row = q(`.sizes[data-side="${side}"]`);
+      for (const n of TEAM_SIZES) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'size';
+        b.dataset.n = String(n);
+        b.textContent = String(n);
+        b.setAttribute('aria-label', `${side === 'p1' ? 'Your' : 'CPU'} team of ${n}`);
+        b.addEventListener('click', () => this.setSize(side, n));
+        row.append(b);
+      }
+    }
 
     const grid = q('.sel-grid');
     entries.forEach((entry, i) => {
@@ -158,9 +173,20 @@ export class CharacterSelect {
     return e.def.id === this.player || e.def.id === this.cpu;
   }
 
+  /** Team size for one side. Changing it updates the strips and the buttons; it never starts a match. */
+  private setSize(side: 'p1' | 'cpu', n: number): void {
+    this.sizes = { ...this.sizes, [side]: n };
+    this.renderTeams();
+  }
+
   private key(e: KeyboardEvent): void {
     const cols = Math.min(4, this.options);
     let handled = true;
+    if (/^Digit[1-6]$/.test(e.code)) {
+      this.setSize(e.shiftKey ? 'cpu' : 'p1', Number(e.code.slice(5)));
+      e.preventDefault();
+      return;
+    }
     switch (e.code) {
       case 'ArrowLeft': this.focus(Math.max(0, this.cursor - 1)); break;
       case 'ArrowRight': this.focus(Math.min(this.options - 1, this.cursor + 1)); break;
@@ -195,7 +221,7 @@ export class CharacterSelect {
     }
     this.cpu = cpu;
     this.renderTeams();
-    this.deps.onFight(this.player!, cpu);
+    this.deps.onFight(this.teamsForFight(cpu));
   }
 
   private back(): void {
@@ -215,23 +241,44 @@ export class CharacterSelect {
     this.header.innerHTML = `<h2>${step}</h2><div class="versus"><span class="${this.phase === 'player' ? 'active' : ''}">P1 ${p1}</span><i>VS</i><span class="${this.phase === 'cpu' ? 'active' : ''}">CPU ${cpu}</span></div>`;
   }
 
+  /** Playable ids, in roster order: the pool that team members are drawn from. */
+  private pool(): string[] {
+    return this.deps.entries.filter((e) => e.unavailable === null).map((e) => e.def.id);
+  }
+
+  /** Both sides' fighter ids for a match. The lead of each side is the chosen fighter. */
+  private teamsForFight(cpu: string): { p1: string[]; cpu: string[] } {
+    const pool = this.pool();
+    return { p1: buildTeam(this.player!, this.sizes.p1, pool), cpu: buildTeam(cpu, this.sizes.cpu, pool) };
+  }
+
   private renderTeams(): void {
     const entries = this.deps.entries;
-    const fill = (el: HTMLElement, team: Team, side: 'p1' | 'cpu'): void => {
-      el.innerHTML = team.slots
-        .map((id, i) => {
-          if (id) {
-            const def = entries.find((e) => e.def.id === id)!.def;
-            return `<div class="slot filled" style="--c:${def.colors.main}"><b>${def.name}</b></div>`;
-          }
-          return `<div class="slot ${i === 0 && side === 'cpu' && this.phase === 'cpu' ? 'pending' : ''}" title="Team slot ${i + 1}: opens with 6 v 6"><span>${i === 0 ? '—' : 'LOCKED'}</span></div>`;
-        })
-        .join('');
+    const pool = this.pool();
+    const fill = (el: HTMLElement, ids: string[], side: 'p1' | 'cpu', size: number): void => {
+      const slots = Array.from({ length: 6 }, (_, i) => {
+        const id = ids[i];
+        if (id) {
+          const def = entries.find((e) => e.def.id === id)!.def;
+          return `<div class="slot filled" style="--c:${def.colors.main}"><b>${def.name}</b></div>`;
+        }
+        const pending = i === ids.length && side === 'cpu' && this.phase === 'cpu' ? 'pending' : '';
+        return `<div class="slot ${pending}" title="Team slot ${i + 1} of ${size}"><span>${i < size ? '—' : 'OPEN'}</span></div>`;
+      });
+      el.innerHTML = slots.join('');
     };
-    const p1Team = this.player ? teamOf([this.player], entries.map((e) => e.def)) : emptyTeam();
-    const cpuTeam = this.cpu ? teamOf([this.cpu], entries.map((e) => e.def)) : emptyTeam();
-    fill(this.teams.p1, p1Team, 'p1');
-    fill(this.teams.cpu, cpuTeam, 'cpu');
+    const p1Ids = this.player && pool.length ? buildTeam(this.player, this.sizes.p1, pool) : [];
+    const cpuIds = this.cpu && pool.length ? buildTeam(this.cpu, this.sizes.cpu, pool) : [];
+    fill(this.teams.p1, p1Ids, 'p1', this.sizes.p1);
+    fill(this.teams.cpu, cpuIds, 'cpu', this.sizes.cpu);
+    for (const side of ['p1', 'cpu'] as const) {
+      const row = this.deps.root.querySelector<HTMLElement>(`.sizes[data-side="${side}"]`);
+      row?.querySelectorAll<HTMLButtonElement>('button.size').forEach((b) => {
+        const on = Number(b.dataset.n) === this.sizes[side];
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    }
     this.renderHeader();
   }
 

@@ -10,6 +10,10 @@ import { Btn, TPS, type CharacterDef, type Cue, type HitDef, type HitWindow, typ
 export const STAGE_HALF = 230;
 export const DEPTH_MAX = 46;
 const BODY_DEPTH = 30;
+/** Teams hold 1 to MAX_SIDE fighters. Fighter ids are indices into `World.f`. */
+export const MAX_SIDE = 6;
+/** Ids live in a 16-slot space in `doneWindows` so one attack can hit several victims once each. */
+const VICTIM_SLOTS = 16;
 const BUFFER = 8;
 const ROUNDS_TO_WIN = 2;
 const ROUND_TICKS = 99 * TPS;
@@ -19,10 +23,17 @@ const BTN_BIT: Record<(typeof BUTTONS)[number] | 'JUMP' | 'GUARD', number> = {
   SUPER: Btn.SUPER, SPECIAL: Btn.SPECIAL, THROW: Btn.THROW, HEAVY: Btn.HEAVY, LIGHT: Btn.LIGHT, JUMP: Btn.JUMP, GUARD: Btn.GUARD,
 };
 
-export type State = 'stand' | 'walk' | 'squat' | 'air' | 'attack' | 'hit' | 'land' | 'down' | 'getup' | 'grabbed';
+export type State = 'stand' | 'walk' | 'squat' | 'air' | 'attack' | 'hit' | 'land' | 'down' | 'getup' | 'grabbed' | 'ko';
 
 export interface Fighter {
+  /** Team side, 0 or 1. */
   side: 0 | 1;
+  /** Position in `World.f`. Stable for the whole match. */
+  index: number;
+  /** Position within the side's team, used for start positions. */
+  slot: number;
+  /** True for the fighter the human controls. Switching moves this flag between teammates. */
+  player: boolean;
   def: CharacterDef;
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
@@ -74,6 +85,8 @@ export interface Zone extends ZoneDef {
 export interface Shot {
   def: ProjectileDef;
   owner: 0 | 1;
+  /** Index of the fighter that fired it. */
+  shooter: number;
   x: number; y: number; z: number; vx: number; vy: number; life: number;
   name: string;
   facing: 1 | -1;
@@ -83,7 +96,8 @@ export type Event =
   | { t: 'fx'; id: string; x: number; y: number; z: number; facing: 1 | -1; by: 0 | 1 }
   | { t: 'sfx'; id: string; by?: 0 | 1 }
   | { t: 'shake'; power: number }
-  | { t: 'hit'; by: 0 | 1; victim: 0 | 1; strength: string; dmg: number; blocked: boolean; combo: number }
+  | { t: 'hit'; by: 0 | 1; victim: 0 | 1; from: number; to: number; strength: string; dmg: number; blocked: boolean; combo: number }
+  | { t: 'ko'; who: number; side: 0 | 1 }
   | { t: 'clash'; x: number; y: number; z: number }
   | { t: 'flash'; frames: number; by: 0 | 1 }
   | { t: 'round'; winner: 0 | 1 | null; over: boolean; match: 0 | 1 | null }
@@ -92,7 +106,8 @@ export type Event =
 export interface World {
   tick: number;
   rng: Rng;
-  f: [Fighter, Fighter];
+  /** All fighters, side 0 first, in team order. One-vs-one is `[a, b]`. */
+  f: Fighter[];
   zones: Zone[];
   shots: Shot[];
   freeze: number;
@@ -105,9 +120,9 @@ export interface World {
   events: Event[];
 }
 
-export function makeFighter(side: 0 | 1, def: CharacterDef): Fighter {
+export function makeFighter(side: 0 | 1, def: CharacterDef, index: number = side, slot = 0, player = side === 0 && slot === 0): Fighter {
   return {
-    side, def, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, facing: side === 0 ? 1 : -1,
+    side, index, slot, player, def, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, facing: side === 0 ? 1 : -1,
     hp: def.stats.hp, meter: 0, guardGauge: 100, state: 'stand', clip: 'idle', ct: 0, move: null, mt: 0, drag: 1, grav: 1, timer: 0,
     launched: false, bounced: false, inv: 0, moveInv: false, hitsTaken: 0, hitsTakenT: 0, fuses: 0,
     contact: false, victimHit: false, doneWindows: new Set(), prev: 0, buf: {}, holdFwd: false, holdBack: false,
@@ -115,14 +130,68 @@ export function makeFighter(side: 0 | 1, def: CharacterDef): Fighter {
   };
 }
 
+/** One-vs-one: the two single-fighter teams. */
 export function makeWorld(a: CharacterDef, b: CharacterDef, seed = 1): World {
+  return makeBattle([[a], [b]], seed);
+}
+
+/**
+ * A match between two teams. Each team has 1 to MAX_SIDE fighters, and the two sides may differ in size.
+ * The first fighter of side 0 starts under the player's control.
+ */
+export function makeBattle(teams: readonly (readonly CharacterDef[])[], seed = 1): World {
+  if (teams.length !== 2) throw new Error(`A battle has two teams; got ${teams.length}`);
+  const f: Fighter[] = [];
+  teams.forEach((team, side) => {
+    if (team.length < 1 || team.length > MAX_SIDE) throw new Error(`Team ${side} needs 1 to ${MAX_SIDE} fighters; got ${team.length}`);
+    team.forEach((def, slot) => {
+      f.push(makeFighter(side as 0 | 1, def, f.length, slot, side === 0 && slot === 0));
+    });
+  });
   const w: World = {
-    tick: 0, rng: makeRng(seed), f: [makeFighter(0, a), makeFighter(1, b)], zones: [], shots: [], freeze: 0,
+    tick: 0, rng: makeRng(seed), f, zones: [], shots: [], freeze: 0,
     timer: ROUND_TICKS, wins: [0, 0], round: 1, over: 0, matchOver: null, events: [],
   };
   startRound(w);
   w.events.push({ t: 'start', round: 1 });
   return w;
+}
+
+/** Fighters still in the round: not knocked out. */
+export function alive(f: Fighter): boolean {
+  return f.state !== 'ko';
+}
+
+export function livingOf(w: World, side: 0 | 1): Fighter[] {
+  return w.f.filter((f) => f.side === side && alive(f));
+}
+
+export function foesOf(w: World, f: Fighter): Fighter[] {
+  return w.f.filter((o) => o.side !== f.side && alive(o));
+}
+
+/** The nearest living opponent. Ties go to the lower index. Null when the other side is gone. */
+export function targetOf(w: World, f: Fighter): Fighter | null {
+  let best: Fighter | null = null;
+  let bestD = Infinity;
+  for (const o of foesOf(w, f)) {
+    const d = Math.abs(o.x - f.x) + Math.abs(o.z - f.z) * 0.5;
+    if (d < bestD) { best = o; bestD = d; }
+  }
+  return best;
+}
+
+/** Summed hit points of a side's living fighters. Used to decide a round on time. */
+export function teamHp(w: World, side: 0 | 1): number {
+  return livingOf(w, side).reduce((s, f) => s + f.hp, 0);
+}
+
+/** Start positions: side 0 on the left, side 1 on the right, two depth rows, columns outward. */
+function layout(f: Fighter): void {
+  const col = Math.floor(f.slot / 2);
+  const row = f.slot % 2;
+  f.x = (f.side === 0 ? -1 : 1) * (140 + col * 40);
+  f.z = row * 34;
 }
 
 function startRound(w: World): void {
@@ -131,8 +200,8 @@ function startRound(w: World): void {
   w.shots = [];
   w.freeze = 0;
   for (const f of w.f) {
-    f.x = f.side === 0 ? -140 : 140;
-    f.y = 0; f.z = 0; f.vx = 0; f.vy = 0; f.vz = 0;
+    layout(f);
+    f.y = 0; f.vx = 0; f.vy = 0; f.vz = 0;
     f.facing = f.side === 0 ? 1 : -1;
     f.hp = f.def.stats.hp; f.meter = 0; f.guardGauge = 100; f.state = 'stand'; f.clip = 'idle'; f.ct = 0;
     f.move = null; f.mt = 0; f.drag = 1; f.grav = 1; f.timer = 0; f.launched = false; f.bounced = false;
@@ -192,7 +261,7 @@ function canCancel(f: Fighter, m: MoveDef): boolean {
   return false;
 }
 
-function matchCommand(f: Fighter, opp: Fighter): MoveDef | null {
+function matchCommand(f: Fighter): MoveDef | null {
   const air = airborne(f);
   for (const k of BUTTONS) {
     if (!f.buf[k]) continue;
@@ -204,7 +273,6 @@ function matchCommand(f: Fighter, opp: Fighter): MoveDef | null {
       if (!m) continue;
       if (c.full && f.meter < (m.cost ?? 0)) continue;
       if (!canStart(f, m)) continue;
-      void opp;
       return m;
     }
   }
@@ -213,7 +281,7 @@ function matchCommand(f: Fighter, opp: Fighter): MoveDef | null {
 
 function startMove(w: World, f: Fighter, m: MoveDef, consume: string | null): void {
   if (f.state === 'attack' && f.move && consume) f.buf[consume] = 0;
-  const opp = w.f[1 - f.side];
+  const opp = targetOf(w, f);
   if (m.cost) f.meter -= m.cost;
   f.state = 'attack';
   f.move = m;
@@ -224,9 +292,11 @@ function startMove(w: World, f: Fighter, m: MoveDef, consume: string | null): vo
   f.victimHit = false;
   f.doneWindows.clear();
   f.moveInv = false;
-  if (!airborne(f)) {
+  if (!airborne(f) && opp) {
     f.vy = 0;
     f.facing = Math.sign(opp.x - f.x) === 0 ? f.facing : (Math.sign(opp.x - f.x) as 1 | -1);
+  } else if (!airborne(f)) {
+    f.vy = 0;
   }
   f.clip = m.clip;
   f.ct = 0;
@@ -256,7 +326,7 @@ function boxHits(att: Fighter, box: { x: number; y: number; w: number; h: number
 }
 
 function victimOpen(v: Fighter): boolean {
-  return v.inv <= 0 && !v.moveInv && v.state !== 'down' && v.state !== 'getup' && v.state !== 'grabbed';
+  return v.inv <= 0 && !v.moveInv && v.state !== 'down' && v.state !== 'getup' && v.state !== 'grabbed' && v.state !== 'ko';
 }
 
 interface Contact {
@@ -289,7 +359,7 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
     w.freeze = Math.max(w.freeze, h.stop - 2);
     att.victimHit = true;
     fxAt(w, vic, 'guard', 0, 60);
-    w.events.push({ t: 'hit', by: att.side, victim: vic.side, strength: h.strength, dmg: 0, blocked: true, combo: 0 });
+    w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg: 0, blocked: true, combo: 0 });
     w.events.push({ t: 'sfx', id: 'hit.light' });
     w.events.push({ t: 'shake', power: 1 });
     return;
@@ -334,7 +404,7 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
   w.events.push({ t: 'fx', id: 'spark', x: c.x || sx, y: c.y, z: c.z, facing: att.facing, by: att.side });
   w.events.push({ t: 'sfx', id: `hit.${h.strength}`, by: att.side });
   w.events.push({ t: 'shake', power: { light: 1, medium: 2, heavy: 3, massive: 5 }[h.strength] ?? 2 });
-  w.events.push({ t: 'hit', by: att.side, victim: vic.side, strength: h.strength, dmg, blocked: false, combo: vic.hitsTaken });
+  w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg, blocked: false, combo: vic.hitsTaken });
   void mutual;
 }
 
@@ -352,13 +422,13 @@ function clashWith(w: World, a: Fighter, b: Fighter): void {
 
 /** Hooks: the named unique mechanics a move's cue can trigger. */
 function hook(w: World, f: Fighter, id: string): void {
-  const opp = w.f[1 - f.side];
+  const opp = targetOf(w, f);
   switch (id) {
     case 'fuse':
-      opp.fuses = Math.min(3, opp.fuses + 1);
+      if (opp) opp.fuses = Math.min(3, opp.fuses + 1);
       break;
     case 'detonate': {
-      if (opp.fuses <= 0) break;
+      if (!opp || opp.fuses <= 0) break;
       const n = opp.fuses;
       opp.fuses = 0;
       resolve(w, { att: f, vic: opp, hit: hit(n >= 2 ? 'heavy' : 'medium', 14 * n, 'burst.gold', { stop: 6 }), x: opp.x, y: 70, z: opp.z }, false);
@@ -369,6 +439,7 @@ function hook(w: World, f: Fighter, id: string): void {
       spawnZone(w, f, f.x + f.facing * 120, f.z);
       break;
     case 'inkstep':
+      if (!opp) break;
       f.x = opp.x - f.facing * 60;
       f.z = opp.z;
       break;
@@ -399,7 +470,7 @@ function spawnZone(w: World, f: Fighter, x: number, z: number): void {
 }
 
 function spawnShot(w: World, f: Fighter, name: string, def: ProjectileDef, x: number, y: number, z: number, vx: number): void {
-  w.shots.push({ def, owner: f.side, x, y, z, vx: vx || def.vx * f.facing, vy: def.vy, life: def.life, name, facing: f.facing });
+  w.shots.push({ def, owner: f.side, shooter: f.index, x, y, z, vx: vx || def.vx * f.facing, vy: def.vy, life: def.life, name, facing: f.facing });
 }
 
 function runCue(w: World, f: Fighter, c: Cue): void {
@@ -418,7 +489,7 @@ function runCue(w: World, f: Fighter, c: Cue): void {
   }
 }
 
-function updateAttack(w: World, f: Fighter, opp: Fighter, contacts: Contact[]): void {
+function updateAttack(w: World, f: Fighter, opp: Fighter | null, contacts: Contact[]): void {
   const m = f.move!;
   f.mt++;
   for (const k of m.motion ?? []) {
@@ -429,22 +500,27 @@ function updateAttack(w: World, f: Fighter, opp: Fighter, contacts: Contact[]): 
     if (k.drag !== undefined) f.drag = k.drag;
     if (k.grav !== undefined) f.grav = k.grav;
   }
-  if (m.step && f.mt >= m.step.from && f.mt <= m.step.to) {
+  if (m.step && opp && f.mt >= m.step.from && f.mt <= m.step.to) {
     const dist = Math.abs(opp.x - f.x);
     f.vx = dist > m.step.stop ? m.step.speed * f.facing : 0;
   }
-  if (m.trackZ && f.mt <= (m.hits?.[m.hits.length - 1]?.to ?? 0)) {
+  if (m.trackZ && opp && f.mt <= (m.hits?.[m.hits.length - 1]?.to ?? 0)) {
     f.vz = Math.max(-m.trackZ, Math.min(m.trackZ, opp.z - f.z));
   }
   for (const c of m.cues ?? []) if (c.at === f.mt) runCue(w, f, c);
   f.moveInv = !!m.inv && f.mt >= m.inv[0] && f.mt <= m.inv[1];
+  const foes = foesOf(w, f);
   (m.hits ?? []).forEach((win: HitWindow, i: number) => {
-    if (f.mt < win.from || f.mt > win.to || f.doneWindows.has(i)) return;
-    if (!victimOpen(opp) || !boxHits(f, win.box, opp)) return;
-    f.doneWindows.add(i);
-    contacts.push({ att: f, vic: opp, hit: win.hit, x: f.x + f.facing * (win.box.x + win.box.w / 2), y: f.y + win.box.y + win.box.h / 2, z: f.z });
+    if (f.mt < win.from || f.mt > win.to) return;
+    // Each window hits each victim at most once: the key combines the window and the victim's index.
+    for (const vic of foes) {
+      const key = i * VICTIM_SLOTS + vic.index;
+      if (f.doneWindows.has(key) || !victimOpen(vic) || !boxHits(f, win.box, vic)) continue;
+      f.doneWindows.add(key);
+      contacts.push({ att: f, vic, hit: win.hit, x: f.x + f.facing * (win.box.x + win.box.w / 2), y: f.y + win.box.y + win.box.h / 2, z: f.z });
+    }
   });
-  if (m.grab && f.mt === m.grab.at && !f.doneWindows.has(-1)) {
+  if (opp && m.grab && f.mt === m.grab.at && !f.doneWindows.has(-1)) {
     f.doneWindows.add(-1);
     const dx = (opp.x - f.x) * f.facing;
     if (dx > 0 && dx <= m.grab.range && Math.abs(opp.z - f.z) <= m.grab.depth && opp.y <= 0 && victimOpen(opp) && !opp.holdBack) {
@@ -469,30 +545,39 @@ function updateShots(w: World): void {
     s.vy -= def.grav;
     s.x += s.vx;
     s.y += s.vy;
-    const opp = w.f[1 - s.owner];
-    if (def.trackZ) s.z += Math.max(-def.trackZ, Math.min(def.trackZ, opp.z - s.z));
+    const foes = w.f.filter((o) => o.side !== s.owner && alive(o));
+    const tracked = targetOf(w, w.f[s.shooter]!);
+    if (def.trackZ && tracked) s.z += Math.max(-def.trackZ, Math.min(def.trackZ, tracked.z - s.z));
     if (def.trail && w.tick % 4 === 0) w.events.push({ t: 'fx', id: def.trail, x: s.x, y: s.y, z: s.z, facing: s.facing, by: s.owner });
     const ground = s.y <= 0;
     if (ground) s.y = 0;
     const b = def.box;
     const hw = b.w / 2;
-    const hitBox = s.x + b.x - hw < opp.x + opp.def.stats.width / 2 && s.x + b.x + hw > opp.x - opp.def.stats.width / 2;
-    const hitY = s.y + b.y < opp.y + opp.def.stats.height && s.y + b.y + b.h > opp.y;
-    const hitZ = Math.abs(s.z - opp.z) < (b.d + BODY_DEPTH) / 2;
-    const owner = w.f[s.owner];
+    const owner = w.f[s.shooter]!;
+    const touches = (opp: Fighter): boolean => {
+      const hitBox = s.x + b.x - hw < opp.x + opp.def.stats.width / 2 && s.x + b.x + hw > opp.x - opp.def.stats.width / 2;
+      const hitY = s.y + b.y < opp.y + opp.def.stats.height && s.y + b.y + b.h > opp.y;
+      const hitZ = Math.abs(s.z - opp.z) < (b.d + BODY_DEPTH) / 2;
+      return hitBox && hitY && hitZ && victimOpen(opp);
+    };
     let direct = false;
-    if (hitBox && hitY && hitZ && victimOpen(opp)) {
+    for (const opp of foes) {
+      if (!touches(opp)) continue;
       direct = true;
       s.life = 0;
       resolve(w, { att: owner, vic: opp, hit: def.hit, x: s.x, y: s.y + 40, z: s.z }, false);
+      break;
     }
     if (s.life <= 0 || ground) {
       if (def.blast) {
         w.events.push({ t: 'fx', id: def.blast.fx, x: s.x, y: s.y, z: s.z, facing: s.facing, by: s.owner });
-        if (!direct && victimOpen(opp)) {
+        if (!direct) {
           const bb = def.blast.box;
-          const near = Math.abs(opp.x - s.x) < bb.w / 2 + opp.def.stats.width / 2 && Math.abs(opp.z - s.z) < (bb.d + BODY_DEPTH) / 2;
-          if (near) resolve(w, { att: owner, vic: opp, hit: def.hit, x: s.x, y: s.y + 40, z: s.z }, false);
+          for (const opp of foes) {
+            if (!victimOpen(opp)) continue;
+            const near = Math.abs(opp.x - s.x) < bb.w / 2 + opp.def.stats.width / 2 && Math.abs(opp.z - s.z) < (bb.d + BODY_DEPTH) / 2;
+            if (near) resolve(w, { att: owner, vic: opp, hit: def.hit, x: s.x, y: s.y + 40, z: s.z }, false);
+          }
         }
       }
       if (def.leaves && !direct) spawnZone(w, owner, s.x, s.z);
@@ -539,6 +624,8 @@ function pickClip(f: Fighter): string {
       return 'getup';
     case 'grabbed':
       return 'grabbed';
+    case 'ko':
+      return 'down';
     case 'attack':
       return f.move!.clip;
   }
@@ -573,21 +660,38 @@ function advanceTimers(f: Fighter): void {
   }
 }
 
-/** Advance the world by one tick. */
-export function step(w: World, input: readonly [number, number]): Event[] {
+/** Marks a fighter knocked out: it stays on the field lying down, but takes no part in the round. */
+function knockOut(w: World, f: Fighter): void {
+  f.state = 'ko';
+  f.clip = 'down';
+  f.ct = 0;
+  f.move = null;
+  f.moveInv = false;
+  f.drag = 1;
+  f.grav = 1;
+  f.launched = false;
+  f.hp = 0;
+  f.buf = {};
+  w.events.push({ t: 'ko', who: f.index, side: f.side });
+}
+
+/**
+ * Advance the world by one tick. `input[i]` holds the button bits for `w.f[i]`. A one-vs-one caller passes
+ * `[player, cpu]`, the same as before teams existed.
+ */
+export function step(w: World, input: readonly number[]): Event[] {
   w.events = [];
-  if (w.matchOver !== null) return w.events;
-  const [a, b] = w.f;
   if (w.over > 0) {
+    // The round-over pause always counts down, even after the match has ended, so loops that wait on it finish.
     w.over--;
-    if (w.over === 0) {
-      if (w.matchOver !== null) return w.events;
+    if (w.over === 0 && w.matchOver === null) {
       startRound(w);
       w.events.push({ t: 'start', round: w.round });
     }
     return w.events;
   }
-  for (const f of w.f) readInput(f, input[f.side]);
+  if (w.matchOver !== null) return w.events;
+  for (const f of w.f) readInput(f, input[f.index] ?? 0);
   if (w.freeze > 0) {
     w.freeze--;
     w.tick++;
@@ -599,9 +703,9 @@ export function step(w: World, input: readonly [number, number]): Event[] {
 
   // 1. Decide: buffered commands and jumps.
   for (const f of w.f) {
-    const opp = w.f[1 - f.side];
+    if (!alive(f)) continue;
     if (f.state === 'stand' || f.state === 'walk' || f.state === 'air' || (f.state === 'attack' && f.move)) {
-      const m = matchCommand(f, opp);
+      const m = matchCommand(f);
       if (m) {
         const k = (['SUPER', 'SPECIAL', 'THROW', 'HEAVY', 'LIGHT'] as const).find((x) => f.buf[x]);
         startMove(w, f, m, k ?? null);
@@ -618,7 +722,8 @@ export function step(w: World, input: readonly [number, number]): Event[] {
   // 2. Motion for each fighter's current state.
   const contacts: Contact[] = [];
   for (const f of w.f) {
-    const opp = w.f[1 - f.side];
+    if (!alive(f)) continue;
+    const opp = targetOf(w, f);
     if (f.state === 'attack' && f.move) {
       updateAttack(w, f, opp, contacts);
     } else if (f.state === 'stand' || f.state === 'walk') {
@@ -626,31 +731,43 @@ export function step(w: World, input: readonly [number, number]): Event[] {
       f.walkDir = fwd && !back ? 1 : back && !fwd ? -1 : 0;
       f.state = f.walkDir ? 'walk' : 'stand';
       const speed = f.walkDir === 1 ? f.def.stats.walk : f.walkDir === -1 ? f.def.stats.back : 0;
-      f.vx = f.walkDir * speed * f.slow;
+      // walkDir is relative to facing (1 = forward). Multiply by facing so forward is toward the opponent.
+      f.vx = f.walkDir * f.facing * speed * f.slow;
       const up = f.prev & Btn.UP ? 1 : 0;
       const down = f.prev & Btn.DOWN ? 1 : 0;
       f.vz = (up - down) * f.def.stats.walkZ;
     }
-    if (f.state === 'stand' || f.state === 'walk') {
+    if (opp && (f.state === 'stand' || f.state === 'walk')) {
       const toward = Math.sign(opp.x - f.x);
       if (toward) f.facing = toward as 1 | -1;
     }
   }
-  if (contacts.length >= 2 && contacts[0]!.att.move?.clash && contacts[1]!.att.move?.clash && contacts[0]!.att === contacts[1]!.vic) {
-    clashWith(w, a, b);
-  } else {
-    for (const c of contacts) {
-      if (c.vic.state === 'attack' && c.vic.move?.clash && c.att.move?.clash) {
-        clashWith(w, c.att, c.vic);
-        continue;
-      }
-      resolve(w, c, false);
+  // Mutual clashes are resolved once per pair; any other contact on a clashing fighter is dropped.
+  const clashed = new Set<Fighter>();
+  for (const c of contacts) {
+    if (c.att.move?.clash && c.vic.state === 'attack' && c.vic.move?.clash) {
+      if (clashed.has(c.att) || clashed.has(c.vic)) continue;
+      clashed.add(c.att);
+      clashed.add(c.vic);
+      clashWith(w, c.att, c.vic);
+      continue;
     }
+    if (clashed.has(c.att) || clashed.has(c.vic)) continue;
+    resolve(w, c, false);
   }
 
   // 3. Physics.
   for (const f of w.f) {
     const stats = f.def.stats;
+    if (f.state === 'ko') {
+      if (f.y > 0) f.vy -= stats.gravity;
+      f.vx *= 0.86;
+      f.x += f.vx;
+      f.y += f.vy;
+      if (f.y <= 0) { f.y = 0; f.vy = 0; f.vx *= 0.5; }
+      f.z = Math.max(-DEPTH_MAX, Math.min(DEPTH_MAX, f.z + f.vz));
+      continue;
+    }
     if (f.state === 'air') {
       f.vy -= stats.gravity * f.grav;
       if (f.launched) f.vy = Math.max(f.vy, -14);
@@ -661,6 +778,8 @@ export function step(w: World, input: readonly [number, number]): Event[] {
     if (f.state === 'air' && !(f.move)) f.vx *= 0.99;
     f.x += f.vx;
     f.y += f.vy;
+    // Only airborne and attacking fighters have their own landing rule below. Anyone else sinks to the floor.
+    if (f.y < 0 && f.state !== 'air' && f.state !== 'attack') { f.y = 0; f.vy = 0; }
     f.z = Math.max(-DEPTH_MAX, Math.min(DEPTH_MAX, f.z + f.vz));
     if (f.state === 'attack' && f.move && !f.move.air) f.vz = f.vz * 0.9;
     if (f.state === 'attack' && f.move && f.move.air && !(f.move.trackZ)) f.vz *= 0.9;
@@ -704,18 +823,22 @@ export function step(w: World, input: readonly [number, number]): Event[] {
     }
     if (f.state === 'land' || f.state === 'stand' || f.state === 'walk') f.vy = 0;
   }
-  const s = w.f[0];
-  const t = w.f[1];
-  // 4. Push apart on the same depth lane, then clamp to the stage.
-  const minGap = (s.def.stats.width + t.def.stats.width) / 2;
-  const dz = Math.abs(s.z - t.z);
-  if (dz < BODY_DEPTH && s.y <= 0 && t.y <= 0) {
-    const gap = t.x - s.x;
-    if (Math.abs(gap) < minGap) {
-      const push = (minGap - Math.abs(gap)) / 2;
-      const dir = gap >= 0 ? 1 : -1;
-      s.x -= dir * push;
-      t.x += dir * push;
+  // 4. Keep bodies apart on the same depth lane (every pair, teammates included), then clamp to the stage.
+  const live = w.f.filter(alive);
+  for (let i = 0; i < live.length; i++) {
+    for (let j = i + 1; j < live.length; j++) {
+      const s = live[i]!, t = live[j]!;
+      const minGap = (s.def.stats.width + t.def.stats.width) / 2;
+      const dz = Math.abs(s.z - t.z);
+      if (dz < BODY_DEPTH && s.y <= 0 && t.y <= 0) {
+        const gap = t.x - s.x;
+        if (Math.abs(gap) < minGap) {
+          const push = (minGap - Math.abs(gap)) / 2;
+          const dir = gap >= 0 ? 1 : -1;
+          s.x -= dir * push;
+          t.x += dir * push;
+        }
+      }
     }
   }
   for (const f of w.f) f.x = Math.max(-STAGE_HALF, Math.min(STAGE_HALF, f.x));
@@ -734,13 +857,17 @@ export function step(w: World, input: readonly [number, number]): Event[] {
   updateShots(w);
   updateZones(w);
 
-  // 6. Round end.
-  const koA = a.hp <= 0, koB = b.hp <= 0;
-  if (koA || koB || w.timer <= 0) {
+  // 6. Knockouts, then round end. A round ends when a side has no fighter left, or when time runs out.
+  for (const f of w.f) if (alive(f) && f.hp <= 0) knockOut(w, f);
+  const aliveSide = [0, 1].map((side) => livingOf(w, side as 0 | 1).length > 0) as [boolean, boolean];
+  if (!aliveSide[0] || !aliveSide[1] || w.timer <= 0) {
     let winner: 0 | 1 | null = null;
-    if (koA && !koB) winner = 1;
-    else if (koB && !koA) winner = 0;
-    else if (a.hp !== b.hp) winner = a.hp > b.hp ? 0 : 1;
+    if (!aliveSide[0] && aliveSide[1]) winner = 1;
+    else if (aliveSide[0] && !aliveSide[1]) winner = 0;
+    else if (aliveSide[0] && aliveSide[1]) {
+      const ha = teamHp(w, 0), hb = teamHp(w, 1);
+      if (ha !== hb) winner = ha > hb ? 0 : 1;
+    }
     if (winner !== null) w.wins[winner]++;
     w.round++;
     const match = w.wins[0] >= ROUNDS_TO_WIN ? 0 : w.wins[1] >= ROUNDS_TO_WIN ? 1 : null;

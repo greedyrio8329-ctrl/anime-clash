@@ -16,5 +16,5 @@ export function resolveSfx(def: CharacterDef, id: string): string {
   return def.sfx[id] ?? id;
 }
 
-export { MAX_TEAM, type Team, emptyTeam, teamOf, activeMembers, oneVsOne } from './team.ts';
+export { MAX_TEAM, TEAM_SIZES, type Team, buildTeam, emptyTeam, teamOf, activeMembers, oneVsOne } from './team.ts';
 export { validateCharacter } from './validate.ts';

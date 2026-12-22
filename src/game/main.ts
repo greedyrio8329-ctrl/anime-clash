@@ -31,7 +31,7 @@ function message(text: string): void {
   document.body.classList.add('menu');
   hud.innerHTML = '';
   app.hidden = false;
-  app.innerHTML = `<div class="title"><h1>ANIME CLASH</h1><p class="sub">Prototype · 1 v 1 · original fighters</p><p class="hint">${text}</p></div>`;
+  app.innerHTML = `<div class="title"><h1>ANIME CLASH</h1><p class="sub">Prototype · teams of 1 to 6 · original fighters</p><p class="hint">${text}</p></div>`;
 }
 
 /** Validates one fighter against its art. Returns why it cannot be chosen, or null when it can. */
@@ -78,7 +78,7 @@ function showSelect(): void {
   select.start();
 }
 
-function begin(player: string, cpu: string): void {
+function begin(teams: { p1: string[]; cpu: string[] }): void {
   // Browsers only allow audio after a user gesture; the confirm click is one.
   audio.start();
   document.body.classList.remove('menu');
@@ -88,8 +88,7 @@ function begin(player: string, cpu: string): void {
   game?.destroy(true);
   const scene = new FightScene({
     atlases,
-    player,
-    cpu,
+    teams: [teams.p1, teams.cpu],
     seed: Math.floor(Math.random() * 1e9),
     hud,
     flash,

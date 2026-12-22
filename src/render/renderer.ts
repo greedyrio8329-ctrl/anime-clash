@@ -34,7 +34,8 @@ export class SpriteRenderer {
   private readonly shadows: Phaser.GameObjects.Ellipse[] = [];
 
   constructor(private readonly scene: Phaser.Scene, private readonly sheets: ReadonlyMap<string, AtlasMeta>) {
-    for (let i = 0; i < 2; i++) {
+    // One shadow per fighter at most: a 6 v 6 match draws twelve.
+    for (let i = 0; i < 16; i++) {
       const s = scene.add.ellipse(0, 0, 92, 20, 0x06060c, 0.4).setVisible(false);
       this.shadows.push(s);
     }

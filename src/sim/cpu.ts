@@ -1,5 +1,5 @@
 import { Btn, type AiOption, type CharacterDef } from './types.ts';
-import type { World } from './world.ts';
+import { alive, foesOf, targetOf, type World } from './world.ts';
 import { makeRng, type Rng } from './rng.ts';
 
 /**
@@ -32,20 +32,20 @@ export function parseInput(input: string): { btn: number; dir: 'fwd' | 'back' | 
 }
 
 /** Whether an option's `when` condition holds. Each character supplies its own 'marks' meaning. */
-function allowed(o: AiOption, w: World, side: 0 | 1): boolean {
-  const me = w.f[side];
-  const opp = w.f[1 - side];
+function allowed(o: AiOption, w: World, index: number): boolean {
+  const me = w.f[index]!;
+  const opp = targetOf(w, me) ?? me;
   switch (o.when) {
     case undefined: return true;
-    case 'marks': return me.def.ai.marks?.(w, side) ?? false;
-    case 'nomarks': return !(me.def.ai.marks?.(w, side) ?? false);
+    case 'marks': return me.def.ai.marks?.(w, me.side) ?? false;
+    case 'nomarks': return !(me.def.ai.marks?.(w, me.side) ?? false);
     case 'air': return me.y > 0;
     case 'foeAir': return opp.y > 0;
   }
 }
 
-function pick(brain: Brain, opts: readonly AiOption[], dist: number, w: World, side: 0 | 1): AiOption | null {
-  const ok = opts.filter((o) => dist >= o.min && dist <= o.max && allowed(o, w, side));
+function pick(brain: Brain, opts: readonly AiOption[], dist: number, w: World, index: number): AiOption | null {
+  const ok = opts.filter((o) => dist >= o.min && dist <= o.max && allowed(o, w, index));
   const total = ok.reduce((s, o) => s + o.w, 0);
   if (total <= 0) return null;
   let r = brain.rng.next() * total;
@@ -56,26 +56,42 @@ function pick(brain: Brain, opts: readonly AiOption[], dist: number, w: World, s
   return ok[ok.length - 1] ?? null;
 }
 
-/** Input bits for this tick for the fighter on `side`. */
-export function think(w: World, brain: Brain, side: 0 | 1): number {
-  const me = w.f[side];
-  const opp = w.f[1 - side];
+/**
+ * Input bits for this tick for the CPU-controlled fighter at `index`.
+ *
+ * `target` is the foe the team has chosen to focus (its index in `w.f`). Without it the fighter picks the
+ * nearest living foe. `assist` means the team's leader is attacking, so this fighter should join in
+ * sooner. Teammates close by make it step away instead of crowding them.
+ */
+export function think(w: World, brain: Brain, index: number, target?: number, assist = false): number {
+  const me = w.f[index]!;
+  if (!alive(me)) return 0;
+  const chosen = target !== undefined ? w.f[target] : undefined;
+  const opp = chosen && alive(chosen) && chosen.side !== me.side ? chosen : targetOf(w, me);
+  if (!opp) return 0;
   const dist = Math.abs(opp.x - me.x);
   const toward = opp.x > me.x ? Btn.RIGHT : Btn.LEFT;
   const away = toward === Btn.RIGHT ? Btn.LEFT : Btn.RIGHT;
   const ai = brain.def.ai;
 
-  // Guard when the opponent starts an attack in range.
-  if (opp.move && opp.move.id !== brain.seenMove) {
-    brain.seenMove = opp.move.id;
-    if (dist < 170 && brain.rng.next() < ai.aggression * 0.9 && opp.move.kind !== 'throw') brain.guard = 14;
+  // React to any foe that starts an attack in range, not only the one it is targeting.
+  const threat = foesOf(w, me).filter((f) => f.move).sort((a, b) => Math.abs(a.x - me.x) - Math.abs(b.x - me.x))[0];
+  if (threat && threat.move && threat.move.id !== brain.seenMove) {
+    brain.seenMove = threat.move.id;
+    if (Math.abs(threat.x - me.x) < 170 && brain.rng.next() < ai.aggression * 0.9 && threat.move.kind !== 'throw') brain.guard = 14;
   }
-  if (!opp.move) brain.seenMove = null;
+  if (!threat) brain.seenMove = null;
   if (brain.guard > 0) {
     brain.guard--;
     return away;
   }
   if (brain.cool > 0) brain.cool--;
+
+  // Keep out of a teammate's space: step away from one that is level with us and close.
+  const crowd = w.f.find((a) => a !== me && a.side === me.side && alive(a) && Math.abs(a.x - me.x) < 34 && Math.abs(a.z - me.z) < 30);
+  if (crowd && !me.move && (me.state === 'stand' || me.state === 'walk') && brain.rng.next() < 0.5) {
+    return me.x >= crowd.x ? Btn.RIGHT : Btn.LEFT;
+  }
 
   if (brain.queue.length) {
     const q = brain.queue[0]!;
@@ -96,11 +112,13 @@ export function think(w: World, brain: Brain, side: 0 | 1): number {
     }
   }
 
-  if (me.state === 'attack' || me.state === 'hit' || me.state === 'down' || me.state === 'getup' || me.state === 'land' || me.state === 'squat') return 0;
+  if (me.state === 'attack' || me.state === 'hit' || me.state === 'down' || me.state === 'getup' || me.state === 'land' || me.state === 'squat' || me.state === 'ko') return 0;
 
-  if (brain.cool === 0) {
+  // An assist comes in sooner than the usual pause, but only half the time, so teammates do not all pile in.
+  const joins = assist && brain.rng.next() < 0.5;
+  if (brain.cool === 0 || joins) {
     const pool = dist <= 230 ? [...ai.pokes, ...ai.specials] : ai.specials;
-    const o = pick(brain, pool, dist, w, side);
+    const o = pick(brain, pool, dist, w, index);
     if (o) {
       const p = parseInput(o.input);
       const dirBits = p.dir === 'fwd' ? toward : p.dir === 'back' ? away : 0;

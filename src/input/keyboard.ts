@@ -1,7 +1,7 @@
 import { Btn } from '../sim/types.ts';
 import type { InputSource } from './source.ts';
 
-/** Player 1 keys. Arrow keys move and guard; Z, X, C, V, D are the attack buttons. */
+/** Player 1 keys. Arrow keys move and guard; Z, X, C, V, D are the attack buttons; E switches fighter. */
 const MAP: Record<string, number> = {
   ArrowLeft: Btn.LEFT,
   ArrowRight: Btn.RIGHT,
@@ -14,6 +14,7 @@ const MAP: Record<string, number> = {
   KeyC: Btn.SPECIAL,
   KeyV: Btn.THROW,
   KeyD: Btn.SUPER,
+  KeyE: Btn.SWITCH,
 };
 
 export class Keyboard implements InputSource {
@@ -71,6 +72,7 @@ export class Keyboard implements InputSource {
     ['C', 'Special'],
     ['V', 'Throw'],
     ['D', 'Super / Ultimate'],
+    ['E', 'Switch fighter (team modes)'],
     ['Esc', 'Back to title'],
   ] as const;
 }

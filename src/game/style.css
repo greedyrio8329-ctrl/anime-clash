@@ -84,3 +84,17 @@ html, body { margin: 0; height: 100%; background: #07060f; color: #f4f1ff; font-
 .sel-keys { margin: 0; font-size: 7px; opacity: .6; text-align: center; }
 
 body.menu #help { display: none; }
+
+/* Team battles: per-fighter health rows in the HUD, size buttons on the select screen. */
+.members { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.mem { display: flex; align-items: center; gap: 8px; font-size: 7px; }
+.side.right .mem { flex-direction: row-reverse; }
+.mem .mname { width: 88px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--c); }
+.mem .mbar { display: block; width: 110px; height: 6px; background: #1a1530; border: 2px solid #000; }
+.mem .mhp { display: block; height: 100%; width: 100%; background: #f4f1ff; transition: width .08s linear; }
+.mem.primary .mname { color: #ffe36b; }
+.mem.ko { opacity: .35; }
+.sizes { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.size { font: 7px "Press Start 2P", monospace; width: 22px; height: 22px; padding: 0; background: #0f0c20; color: #f4f1ff; border: 2px solid #3a3360; cursor: pointer; }
+.size.on { border-color: #ffd66b; background: #2a2150; }
+.size:focus-visible { outline: 2px solid #ffd66b; outline-offset: 2px; }

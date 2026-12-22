@@ -39,3 +39,18 @@ export function activeMembers(team: Team, known: readonly CharacterDef[]): Chara
 export function oneVsOne(player: string, cpu: string, known: readonly CharacterDef[]): [Team, Team] {
   return [teamOf([player], known), teamOf([cpu], known)];
 }
+
+/** Team sizes a side can field. */
+export const TEAM_SIZES = [1, 2, 3, 4, 5, 6] as const;
+
+/**
+ * A team of `size` fighters led by `lead`. The rest come from `pool` in roster order, wrapping around, so a
+ * 6 v 6 with two roster fighters alternates them. Identities stay as defined: a repeated fighter is the same
+ * character in another slot. Returns ids in fight order.
+ */
+export function buildTeam(lead: string, size: number, pool: readonly string[]): string[] {
+  if (!Number.isInteger(size) || size < 1 || size > MAX_TEAM) throw new Error(`Team size must be 1 to ${MAX_TEAM}; got ${size}`);
+  const start = pool.indexOf(lead);
+  if (start < 0) throw new Error(`Unknown lead \"${lead}\"`);
+  return Array.from({ length: size }, (_, k) => pool[(start + k) % pool.length]!);
+}
