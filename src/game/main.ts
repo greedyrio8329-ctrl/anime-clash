@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { loadAtlas, type LoadedAtlas } from '../anim/atlas.ts';
 import { audio } from '../audio/sfx.ts';
 import { roster } from '../characters/index.ts';
+import { lockedSlots } from '../characters/plan.ts';
 import { validateCharacter } from '../characters/validate.ts';
 import { Keyboard } from '../input/keyboard.ts';
 import type { CharacterDef } from '../sim/types.ts';
@@ -74,7 +75,10 @@ function showSelect(): void {
   app.innerHTML = '';
   document.body.classList.add('menu');
   select?.destroy();
-  select = new CharacterSelect({ root: app, entries, onFight: begin });
+  // Planned fighters that are not playable yet are shown locked. They can never be chosen.
+  // Every fighter in the roster is already an entry (locked or not), so only planned ids outside it are shown here.
+  const locked = lockedSlots(new Set(entries.map((e) => e.def.id)));
+  select = new CharacterSelect({ root: app, entries, locked, onFight: begin });
   select.start();
 }
 

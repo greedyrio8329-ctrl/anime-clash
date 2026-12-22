@@ -1,5 +1,6 @@
 import type { CharacterDef } from '../sim/types.ts';
 import { buildTeam, TEAM_SIZES } from '../characters/team.ts';
+import { BLOCKED_REASON, BLOCKED_SHORT } from '../characters/plan.ts';
 import { SpriteSheet } from './sprite-sheet.ts';
 
 /** One roster entry as the select screen sees it: its definition, its art, and whether it can be fought with. */
@@ -10,9 +11,19 @@ export interface FighterEntry {
   unavailable: string | null;
 }
 
+/** A planned fighter that cannot be chosen yet. Shown after the playable entries, never selectable. */
+export interface LockedSlot {
+  readonly id: string;
+  readonly name: string;
+  readonly franchise: string;
+  readonly batch: number;
+}
+
 export interface SelectDeps {
   root: HTMLElement;
   entries: readonly FighterEntry[];
+  /** Planned slots not yet playable. Optional; defaults to none. */
+  locked?: readonly LockedSlot[];
   /** Called once both sides are chosen. Each side lists its fighter ids in fight order. */
   onFight: (teams: { p1: string[]; cpu: string[] }) => void;
 }
@@ -43,10 +54,12 @@ export class CharacterSelect {
   /** Team size per side, 1 to 6. Chosen with the buttons or the number keys (Shift + number for the CPU). */
   private sizes: { p1: number; cpu: number } = { p1: 1, cpu: 1 };
   private readonly onKey = (e: KeyboardEvent): void => this.key(e);
+  private readonly locked: readonly LockedSlot[];
 
   constructor(private readonly deps: SelectDeps) {
     const { root, entries } = deps;
-    const cols = Math.min(4, entries.length + 1);
+    this.locked = deps.locked ?? [];
+    const cols = Math.min(4, entries.length + this.locked.length + 1);
     root.innerHTML = `
       <section class="select" aria-label="Character select">
         <header class="sel-head"></header>
@@ -113,6 +126,33 @@ export class CharacterSelect {
       this.cards.push(card);
       this.portraits.push({ canvas, entry });
     });
+    // Planned slots: visible, dimmed, labelled, and never selectable.
+    this.locked.forEach((slot, j) => {
+      const i = entries.length + j;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'card locked';
+      card.style.setProperty('--c', '#5a5670');
+      card.setAttribute('aria-disabled', 'true');
+      card.setAttribute('aria-label', `${slot.name}, locked: ${BLOCKED_SHORT.toLowerCase()}`);
+      const canvas = document.createElement('canvas');
+      canvas.width = 180;
+      canvas.height = 190;
+      canvas.className = 'portrait';
+      card.append(canvas);
+      card.insertAdjacentHTML(
+        'beforeend',
+        `<b>${slot.name}</b><span class="src">${slot.franchise}</span><em>Batch ${slot.batch}</em><i class="lock">${BLOCKED_SHORT}</i>`,
+      );
+      card.addEventListener('click', () => {
+        this.cursor = i;
+        this.confirm();
+      });
+      card.addEventListener('mouseenter', () => this.focus(i));
+      grid.append(card);
+      this.cards.push(card);
+      this.portraits.push({ canvas, entry: null });
+    });
     if (entries.length > 0) {
       // The CPU phase adds a random option after the roster.
       const card = document.createElement('button');
@@ -120,11 +160,12 @@ export class CharacterSelect {
       card.className = 'card random';
       card.style.setProperty('--c', '#9a94c8');
       card.insertAdjacentHTML('beforeend', '<b>RANDOM</b><span class="src">CPU only</span><em>Any fighter</em>');
+      const randomAt = entries.length + this.locked.length;
       card.addEventListener('click', () => {
-        this.cursor = entries.length;
+        this.cursor = randomAt;
         this.confirm();
       });
-      card.addEventListener('mouseenter', () => this.focus(entries.length));
+      card.addEventListener('mouseenter', () => this.focus(randomAt));
       grid.append(card);
       this.cards.push(card);
       this.portraits.push({ canvas: document.createElement('canvas'), entry: null });
@@ -149,7 +190,13 @@ export class CharacterSelect {
   }
 
   private get options(): number {
-    return this.deps.entries.length + (this.phase === 'cpu' ? 1 : 0);
+    return this.deps.entries.length + this.locked.length + (this.phase === 'cpu' ? 1 : 0);
+  }
+
+  /** True when option `i` is a planned slot that cannot be chosen yet. */
+  private isLocked(i: number): boolean {
+    const n = this.deps.entries.length;
+    return i >= n && i < n + this.locked.length;
   }
 
   private firstAvailable(): number {
@@ -162,6 +209,8 @@ export class CharacterSelect {
     if (i < 0 || i >= this.options) return;
     this.cursor = i;
     this.cards.forEach((c, k) => c.classList.toggle('focus', k === i));
+    // The grid scrolls at short heights; keep the highlighted card on screen.
+    this.cards[i]?.scrollIntoView({ block: 'nearest' });
     this.cards.forEach((c, k) => c.classList.toggle('chosen', this.isChosen(k)));
     this.renderHeader();
     this.renderInfo();
@@ -202,6 +251,7 @@ export class CharacterSelect {
   }
 
   private confirm(): void {
+    if (this.isLocked(this.cursor)) return;
     const entry = this.deps.entries[this.cursor];
     if (this.phase === 'player') {
       if (!entry || entry.unavailable) return;
@@ -284,6 +334,16 @@ export class CharacterSelect {
 
   private renderInfo(): void {
     const entry = this.deps.entries[this.cursor];
+    if (this.isLocked(this.cursor)) {
+      const slot = this.locked[this.cursor - this.deps.entries.length]!;
+      this.previewInfo.innerHTML = `
+        <div class="head" style="--c:#5a5670">
+          <h3>${slot.name}</h3>
+          <p class="src">${slot.franchise} · planned, batch ${slot.batch}</p>
+        </div>
+        <p class="lock">${BLOCKED_REASON}</p>`;
+      return;
+    }
     if (!entry) {
       this.previewInfo.innerHTML = `<h3>RANDOM</h3><p class="style">The CPU fights as a random available fighter.</p>`;
       return;
@@ -330,6 +390,13 @@ export class CharacterSelect {
     const ctx = this.previewCanvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, this.previewCanvas.width, this.previewCanvas.height);
+    if (this.isLocked(this.cursor)) {
+      ctx.fillStyle = '#5a5670';
+      ctx.font = '16px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('LOCKED', this.previewCanvas.width / 2, this.previewCanvas.height / 2);
+      return;
+    }
     if (pe?.sheet) {
       pe.sheet.draw(ctx, 'idle', t, { x: this.previewCanvas.width / 2, y: this.previewCanvas.height - 22, scale: 2.1, facing: 1 });
     } else if (!pe) {

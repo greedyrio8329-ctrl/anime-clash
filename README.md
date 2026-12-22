@@ -8,6 +8,7 @@ All fighters, names, art, animations and sound effects in this repository are or
 
 - Character select: portrait grid, fighter preview, stats and style description. Player 1 picks first, then the CPU. The CPU can be set to Random.
 - Two original fighters with different moves, ranges, timing and CPU behaviour: Tenka Tamaya and Sumi Hayasaka.
+- Twelve-fighter roster plan: 2 playable, 10 locked (franchise fighters need a licence first). See `docs/ROSTER.md`.
 - 1v1 match against the CPU: movement, jumping, guarding, light, heavy, special, throw, super and ultimate attacks, combos, hit reactions, rounds and a HUD.
 - Deterministic combat simulation, separate from rendering, audio and UI.
 - Data-driven characters: each fighter is a folder of definitions that is validated on load.

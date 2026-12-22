@@ -242,6 +242,8 @@ Rendering and simulation rates are independent: a 144 Hz display gets interpolat
 
 The vision is "actual anime characters". Characters from existing series belong to their rights holders, so this repository contains only **original** fighters, designed for this project.
 
+Roster status, the twelve-fighter plan and the licence process are in `docs/ROSTER.md`. Franchise fighters stay locked until a licence record and its document exist.
+
 Nothing in the engine depends on that. A fighter is a data folder (`src/characters/<id>/`) plus an atlas, so officially licensed or user-supplied characters can be added later without engine work. Both prototype fighters, Tenka Tamaya and Sumi Hayasaka, are original, with their own names, looks, moves and sound.
 
 ## Prototype status (what the code does today)
