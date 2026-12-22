@@ -9,7 +9,10 @@ import type { InputSource } from '../input/source.ts';
 import { type Draw, SpriteRenderer, VIEW_CENTER, ZOOM } from '../render/renderer.ts';
 import { BAR_H, BAR_STEP, BAR_W, barLevels } from '../render/bars.ts';
 import { addAtlasTexture } from '../render/textures.ts';
-import { advance, makeControl, playerOf, type Control } from '../sim/control.ts';
+import { advance, leaderOf, makeControl, playerOf, type Control } from '../sim/control.ts';
+import { Aftermath } from '../fx/aftermath.ts';
+import { CinematicCamera, ShakeGate } from '../fx/camera.ts';
+import { drawAftermath } from '../render/aftermath-view.ts';
 import { TPS, type CharacterDef } from '../sim/types.ts';
 import { livingOf, makeBattle, targetOf, type Event, type World } from '../sim/world.ts';
 import { Hud } from '../ui/hud.ts';
@@ -59,7 +62,14 @@ export class FightScene extends Phaser.Scene {
   private camX = VIEW_CENTER.x;
   private camZoom = ZOOM;
   /** Live numbers for the performance check. `tickMs` is a moving average of simulation time per tick. */
-  readonly stats = { ticks: 0, fps: 0, sprites: 0, effects: 0, fighters: 0, tickMs: 0, tickMsMax: 0, updateMs: 0, updateMsMax: 0 };
+  readonly stats = {
+    ticks: 0, fps: 0, sprites: 0, effects: 0, fighters: 0, tickMs: 0, tickMsMax: 0, updateMs: 0, updateMsMax: 0,
+    marks: 0, particles: 0, shakesDropped: 0, evicted: 0, cinematics: 0,
+  };
+  private aftermath!: Aftermath;
+  private aftGfx!: Phaser.GameObjects.Graphics;
+  private shakes = new ShakeGate();
+  private cine = new CinematicCamera();
 
   constructor(private readonly deps: FightDeps) {
     super({ key: 'fight' });
@@ -86,6 +96,9 @@ export class FightScene extends Phaser.Scene {
     this.sprites = new SpriteRenderer(this, metas);
     this.fx = new Effects((clip) => clipOf(fxAtlas.meta, clip).len);
     this.marks = this.add.graphics().setDepth(5000);
+    // Ground aftermath sits just above the floor and below the fighters' sprites.
+    this.aftGfx = this.add.graphics().setDepth(-9);
+    this.aftermath = new Aftermath(this.deps.seed);
 
     const defs = teams.map((side) => side.map((id) => character(id))) as [CharacterDef[], CharacterDef[]];
     this.leads = [defs[0][0]!, defs[1][0]!];
@@ -150,6 +163,7 @@ export class FightScene extends Phaser.Scene {
     this.stats.tickMs += (ms - this.stats.tickMs) * 0.05;
     this.stats.tickMsMax = Math.max(this.stats.tickMsMax * 0.995, ms);
     for (const e of events) this.event(e);
+    this.aftermath.step(this.world.tick);
   }
 
   private event(e: Event): void {
@@ -158,16 +172,28 @@ export class FightScene extends Phaser.Scene {
     switch (e.t) {
       case 'fx': this.fx.spawn(e.id, e.x, e.y, e.z, e.facing, w.tick); break;
       case 'sfx': audio.play(e.by === undefined ? e.id : resolveSfx(this.leads[e.by], e.id)); break;
-      case 'shake':
-        this.cameras.main.shake(140, Math.min(0.02, e.power * 0.0016), true);
+      case 'shake': {
+        // Many fighters can hit at once; the gate drops shakes that come too close together.
+        const power = this.shakes.allow(e.power, w.tick);
+        if (power > 0) this.cameras.main.shake(140, Math.min(0.02, power * 0.0016), true);
         break;
+      }
       case 'clash': this.fx.spawn('clash', e.x, e.y, e.z, 1, w.tick); audio.play('stamp'); break;
-      case 'flash': this.screenFlash(e.frames); break;
+      case 'flash':
+        this.screenFlash(e.frames);
+        if (e.kind === 'super' || e.kind === 'ultimate') {
+          this.cine.activate(e.kind, leaderOf(w, e.by)?.x ?? 0, w.tick);
+          this.stats.cinematics++;
+        }
+        break;
       case 'hit':
+        this.aftermath.onEvent(e, w.tick);
+        if (!e.blocked && e.strength === 'massive') this.cine.impact(e.x, w.tick);
         audio.play(e.blocked ? 'hit.light' : `hit.${e.strength}`);
         if (!e.blocked && e.combo > 1) this.hud.say(`${e.combo} HITS`, 600, now);
         break;
       case 'ko':
+        this.aftermath.onEvent(e, w.tick);
         audio.play('stamp');
         break;
       case 'round':
@@ -218,6 +244,10 @@ export class FightScene extends Phaser.Scene {
         tz = Math.max(MIN_ZOOM, Math.min(ZOOM, GAME_WIDTH / (hi - lo + FRAME_MARGIN)));
       }
     }
+    // Cinematic beats push the framing in toward the action, then ease back to the normal framing.
+    const beat = this.cine.view(this.world.tick);
+    tz *= beat.zoom;
+    tx = tx * (1 - beat.weight) + beat.focusX * beat.weight;
     this.camX += (tx - this.camX) * 0.1;
     this.camZoom += (tz - this.camZoom) * 0.1;
     cam.setZoom(this.camZoom);
@@ -293,6 +323,13 @@ export class FightScene extends Phaser.Scene {
       list.push({ sheet: f.def.id, clip: f.clip, ct: f.ct, x: f.x, y: f.y, z: f.z, facing: f.facing, shadow: 46 });
     }
     for (const d of this.fx.frame(w.tick)) list.push(d);
+    this.aftGfx.clear();
+    drawAftermath(this.aftGfx, this.aftermath.marks, this.aftermath.particles, w.tick);
+    const as = this.aftermath.stats();
+    this.stats.marks = as.cracks + as.craters + as.shocks;
+    this.stats.particles = as.dust + as.debris;
+    this.stats.evicted = as.evicted;
+    this.stats.shakesDropped = this.shakes.dropped;
     this.stats.sprites = this.sprites.draw(list);
     this.stats.effects = this.fx.count;
     this.stats.fighters = livingOf(w, 0).length + livingOf(w, 1).length;

@@ -22,6 +22,7 @@
     "test:watch": "vitest",
     "test:e2e": "tsx tests/e2e/smoke.ts",
     "test:e2e:team": "tsx tests/e2e/team.ts",
+    "test:e2e:aftermath": "tsx tests/e2e/aftermath.ts",
     "bench": "tsx tests/bench/sim.bench.ts"
   },
   "dependencies": {

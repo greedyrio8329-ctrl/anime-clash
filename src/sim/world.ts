@@ -96,10 +96,10 @@ export type Event =
   | { t: 'fx'; id: string; x: number; y: number; z: number; facing: 1 | -1; by: 0 | 1 }
   | { t: 'sfx'; id: string; by?: 0 | 1 }
   | { t: 'shake'; power: number }
-  | { t: 'hit'; by: 0 | 1; victim: 0 | 1; from: number; to: number; strength: string; dmg: number; blocked: boolean; combo: number }
-  | { t: 'ko'; who: number; side: 0 | 1 }
+  | { t: 'hit'; by: 0 | 1; victim: 0 | 1; from: number; to: number; strength: string; dmg: number; blocked: boolean; combo: number; x: number; z: number }
+  | { t: 'ko'; who: number; side: 0 | 1; x: number; z: number }
   | { t: 'clash'; x: number; y: number; z: number }
-  | { t: 'flash'; frames: number; by: 0 | 1 }
+  | { t: 'flash'; frames: number; by: 0 | 1; kind: MoveDef['kind'] }
   | { t: 'round'; winner: 0 | 1 | null; over: boolean; match: 0 | 1 | null }
   | { t: 'start'; round: number };
 
@@ -303,7 +303,7 @@ function startMove(w: World, f: Fighter, m: MoveDef, consume: string | null): vo
   if (m.flash) {
     w.freeze = m.flash;
     f.flashed = true;
-    w.events.push({ t: 'flash', frames: m.flash, by: f.side });
+    w.events.push({ t: 'flash', frames: m.flash, by: f.side, kind: m.kind });
   }
   if (consume) for (const k of Object.keys(f.buf)) if (k !== consume) delete f.buf[k];
   f.buf = {};
@@ -359,7 +359,7 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
     w.freeze = Math.max(w.freeze, h.stop - 2);
     att.victimHit = true;
     fxAt(w, vic, 'guard', 0, 60);
-    w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg: 0, blocked: true, combo: 0 });
+    w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg: 0, blocked: true, combo: 0, x: c.x, z: c.z });
     w.events.push({ t: 'sfx', id: 'hit.light' });
     w.events.push({ t: 'shake', power: 1 });
     return;
@@ -404,7 +404,7 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
   w.events.push({ t: 'fx', id: 'spark', x: c.x || sx, y: c.y, z: c.z, facing: att.facing, by: att.side });
   w.events.push({ t: 'sfx', id: `hit.${h.strength}`, by: att.side });
   w.events.push({ t: 'shake', power: { light: 1, medium: 2, heavy: 3, massive: 5 }[h.strength] ?? 2 });
-  w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg, blocked: false, combo: vic.hitsTaken });
+  w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg, blocked: false, combo: vic.hitsTaken, x: c.x, z: c.z });
   void mutual;
 }
 
@@ -672,7 +672,7 @@ function knockOut(w: World, f: Fighter): void {
   f.launched = false;
   f.hp = 0;
   f.buf = {};
-  w.events.push({ t: 'ko', who: f.index, side: f.side });
+  w.events.push({ t: 'ko', who: f.index, side: f.side, x: f.x, z: f.z });
 }
 
 /**
