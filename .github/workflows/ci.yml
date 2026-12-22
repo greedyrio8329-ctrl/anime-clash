@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -65,7 +66,8 @@ jobs:
         env:
           SMOKE_URL: http://127.0.0.1:4173/
         run: npm run test:e2e:aftermath
-      - name: Headless performance diagnostic (not a GPU benchmark)
+      - name: Headless performance diagnostic (manual run only; not a GPU benchmark)
+        if: github.event_name == 'workflow_dispatch'
         env:
           SMOKE_URL: http://127.0.0.1:4173/
           PERF_SECONDS: 6
