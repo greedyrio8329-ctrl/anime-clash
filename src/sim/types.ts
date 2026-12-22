@@ -36,6 +36,12 @@ export interface HitDef {
   launch?: readonly [vx: number, vy: number];
   /** Used instead of `launch` when the victim is already airborne. */
   air?: readonly [vx: number, vy: number];
+  /**
+   * Draws a grounded victim toward the attacker instead of knocking it back. The victim stops `stop` units from
+   * the attacker and is kept apart from others by the body separation rule. Used for pulls. Airborne victims
+   * are not pulled.
+   */
+  pull?: { speed: number; stop: number };
   /** Slams an airborne victim down so it bounces. */
   spike?: boolean;
   wallBounce?: boolean;
@@ -227,6 +233,17 @@ export interface CharacterSource {
 }
 
 /**
+ * A generic charge gauge. Filled by the fighter's own hits, its blocks and the hits it takes; capped at `max`.
+ * Only a character that declares `mechanic.gauge` has one. What a full gauge does is set by `mechanic.payoff`.
+ */
+export interface GaugeRules {
+  onHit: number;
+  onBlock: number;
+  onHurt: number;
+  max: number;
+}
+
+/**
  * How a fighter takes hits. Multipliers on the attack's own values, so the same move feels different on
  * different bodies. 1 = the move's own value.
  */
@@ -258,7 +275,7 @@ export interface CharacterDef {
   sfx: Readonly<Record<string, string>>;
   reaction: HitReaction;
   /** The unique mechanic, described for the HUD and move list. */
-  mechanic: { name: string; text: string; max: number };
+  mechanic: { name: string; text: string; max: number; gauge?: GaugeRules; payoff?: 'surge' | 'grain' };
   ai: AiProfile;
   /** Move list shown in the pause menu. */
   guide: readonly { input: string; name: string; note: string }[];

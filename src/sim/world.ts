@@ -10,6 +10,8 @@ import { Btn, TPS, type CharacterDef, type Cue, type HitDef, type HitWindow, typ
 export const STAGE_HALF = 230;
 export const DEPTH_MAX = 46;
 const BODY_DEPTH = 30;
+/** Spacing between victims pulled by one attack: one body width plus a margin, so they stack without overlapping. */
+const PULL_STACK = 36;
 /** Teams hold 1 to MAX_SIDE fighters. Fighter ids are indices into `World.f`. */
 export const MAX_SIDE = 6;
 /** Ids live in a 16-slot space in `doneWindows` so one attack can hit several victims once each. */
@@ -76,7 +78,22 @@ export interface Fighter {
   hitClip: string;
   /** Scratch for resolving the buffer when a move starts. */
   flashed: boolean;
+  /** Charge gauge for characters with `mechanic.gauge`. 0 for everyone else. */
+  gauge: number;
+  /** Ticks of surge left (a full-gauge special). 0 when inactive. */
+  surgeT: number;
+  /** Attacker that is pulling this fighter, and the distance it stops at. */
+  pullFrom: number;
+  pullStop: number;
+  pullSpeed: number;
 }
+
+/** Surge lasts six seconds, adds 20% damage and makes pulls 50% stronger. */
+export const SURGE_TICKS = 360;
+const SURGE_DMG = 1.2;
+const SURGE_PULL = 1.5;
+/** Grain payoff: the staggering heavy's stun is stretched by this factor. */
+const GRAIN_STUN = 1.5;
 
 export interface Zone extends ZoneDef {
   owner: 0 | 1;
@@ -127,6 +144,7 @@ export function makeFighter(side: 0 | 1, def: CharacterDef, index: number = side
     launched: false, bounced: false, inv: 0, moveInv: false, hitsTaken: 0, hitsTakenT: 0, fuses: 0,
     contact: false, victimHit: false, doneWindows: new Set(), prev: 0, buf: {}, holdFwd: false, holdBack: false,
     walkDir: 0, slow: 1, lastHitT: -999, hitClip: 'hurtHigh', flashed: false,
+    gauge: 0, surgeT: 0, pullFrom: -1, pullStop: 0, pullSpeed: 0,
   };
 }
 
@@ -283,6 +301,10 @@ function startMove(w: World, f: Fighter, m: MoveDef, consume: string | null): vo
   if (f.state === 'attack' && f.move && consume) f.buf[consume] = 0;
   const opp = targetOf(w, f);
   if (m.cost) f.meter -= m.cost;
+  if (m.kind === 'special' && f.def.mechanic.payoff === 'surge' && f.gauge >= (f.def.mechanic.gauge?.max ?? Infinity)) {
+    f.gauge = 0;
+    f.surgeT = SURGE_TICKS;
+  }
   f.state = 'attack';
   f.move = m;
   f.mt = 0;
@@ -336,6 +358,25 @@ interface Contact {
   x: number; y: number; z: number;
 }
 
+/** Adds to a fighter's charge gauge for one event, if its character has one. Capped at the gauge's maximum. */
+function gainGauge(f: Fighter, key: 'onHit' | 'onBlock' | 'onHurt'): void {
+  const r = f.def.mechanic.gauge;
+  if (!r) return;
+  f.gauge = Math.min(r.max, f.gauge + r[key]);
+}
+
+/**
+ * Grain payoff. A heavy or massive heavy hit from a full gauge stretches the stun and spends the gauge. Returns
+ * the stun multiplier to use (1 when there is no payoff). Called once per landed hit, before the gauge gains.
+ */
+function grainPayoff(att: Fighter, h: HitDef): number {
+  const r = att.def.mechanic.gauge;
+  if (!r || att.def.mechanic.payoff !== 'grain' || att.gauge < r.max) return 1;
+  if (att.move?.kind !== 'heavy' || (h.strength !== 'heavy' && h.strength !== 'massive')) return 1;
+  att.gauge = 0;
+  return GRAIN_STUN;
+}
+
 function resolve(w: World, c: Contact, mutual: boolean): void {
   const { att, vic, hit: h } = c;
   const away = Math.sign(vic.x - att.x) || att.facing;
@@ -360,6 +401,7 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
     vic.move = null;
     w.freeze = Math.max(w.freeze, h.stop - 2);
     att.victimHit = true;
+    gainGauge(vic, 'onBlock');
     fxAt(w, vic, 'guard', 0, 60);
     w.events.push({ t: 'hit', by: att.side, victim: vic.side, from: att.index, to: vic.index, strength: h.strength, dmg: 0, blocked: true, combo: 0, x: c.x, z: c.z, move: moveKind });
     w.events.push({ t: 'sfx', id: 'hit.light' });
@@ -371,15 +413,35 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
   vic.hitsTaken++;
   vic.hitsTakenT = 50;
   const scale = Math.max(0.4, 1 - 0.08 * (vic.hitsTaken - 1));
-  const dmg = Math.max(1, Math.round(h.dmg * scale));
+  const dmg = Math.max(1, Math.round(h.dmg * scale * (att.surgeT > 0 ? SURGE_DMG : 1)));
+  // Grain payoff: a heavy hit from a full gauge stretches the stun. Only heavy and massive hits qualify.
+  const stunMul = grainPayoff(att, h);
   vic.hp = Math.max(0, vic.hp - dmg);
   att.meter = Math.min(att.def.mechanic.max, att.meter + h.meter);
   vic.meter = Math.min(vic.def.mechanic.max, vic.meter + h.meter * 0.5);
   if (h.tag === 'fuse') {
     vic.fuses = Math.min(3, vic.fuses + 1);
   }
+  gainGauge(att, 'onHit');
+  gainGauge(vic, 'onHurt');
   const airHit = vic.state === 'air' || vic.launched;
-  if (h.launch || airHit) {
+  if (h.pull && !airHit) {
+    // A pull draws the grounded victim in. It is not a knockback, so it keeps the hit's stun but no launch.
+    const toward = Math.sign(att.x - vic.x) || att.facing;
+    vic.state = 'hit';
+    vic.timer = Math.max(1, Math.round(h.stun * vic.def.reaction.stun * stunMul));
+    vic.hitClip = 'hurtHigh';
+    vic.clip = vic.hitClip;
+    vic.ct = 0;
+    vic.vx = toward * h.pull.speed * (att.surgeT > 0 ? SURGE_PULL : 1);
+    vic.move = null;
+    vic.pullFrom = att.index;
+    // Victims pulled by the same attack queue up: each one already pulled stops one body-width further out.
+    let queued = 0;
+    for (const o of w.f) if (o !== vic && o.pullFrom === att.index && o.pullStop > 0 && o.state === 'hit') queued++;
+    vic.pullStop = h.pull.stop + queued * PULL_STACK;
+    vic.pullSpeed = vic.vx ? Math.abs(vic.vx) : 0;
+  } else if (h.launch || airHit) {
     const v = airHit && h.air ? h.air : (h.launch ?? [h.push * 0.5, 4]);
     vic.state = 'air';
     vic.launched = true;
@@ -391,7 +453,7 @@ function resolve(w: World, c: Contact, mutual: boolean): void {
     vic.ct = 0;
   } else {
     vic.state = 'hit';
-    vic.timer = Math.max(1, Math.round(h.stun * vic.def.reaction.stun));
+    vic.timer = Math.max(1, Math.round(h.stun * vic.def.reaction.stun * stunMul));
     vic.hitClip = h.react === 'low' ? 'hurtLow' : h.react === 'heavy' ? 'hurtHeavy' : 'hurtHigh';
     vic.clip = vic.hitClip;
     vic.ct = 0;
@@ -760,6 +822,8 @@ export function step(w: World, input: readonly number[]): Event[] {
 
   // 3. Physics.
   for (const f of w.f) {
+    if (f.surgeT > 0) f.surgeT--;
+    if (f.state !== 'hit') { f.pullStop = 0; f.pullSpeed = 0; }
     const stats = f.def.stats;
     if (f.state === 'ko') {
       if (f.y > 0) f.vy -= stats.gravity;
@@ -774,11 +838,25 @@ export function step(w: World, input: readonly number[]): Event[] {
       f.vy -= stats.gravity * f.grav;
       if (f.launched) f.vy = Math.max(f.vy, -14);
     }
-    if (f.state === 'hit') f.vx *= 0.86;
+    if (f.state === 'hit' && f.pullStop === 0) f.vx *= 0.86;
     if (f.state === 'stand' || f.state === 'walk') f.vx = f.state === 'walk' ? f.vx : 0;
     if (f.state === 'attack' && f.move) f.vx *= f.drag;
     if (f.state === 'air' && !(f.move)) f.vx *= 0.99;
     f.x += f.vx;
+    if (f.pullStop > 0 && f.state === 'hit') {
+      // A pulled fighter stops at its stop distance instead of sliding into the attacker.
+      const a = w.f[f.pullFrom];
+      if (a) {
+        const d = f.x - a.x;
+        if (Math.abs(d) <= f.pullStop) {
+          f.x = a.x + Math.sign(d || 1) * f.pullStop;
+          f.vx = 0;
+        } else {
+          // Hold the pull speed until the stop distance, so the victim is drawn in rather than stalling on drag.
+          f.vx = -Math.sign(d) * f.pullSpeed;
+        }
+      }
+    }
     f.y += f.vy;
     // Only airborne and attacking fighters have their own landing rule below. Anyone else sinks to the floor.
     if (f.y < 0 && f.state !== 'air' && f.state !== 'attack') { f.y = 0; f.vy = 0; }
