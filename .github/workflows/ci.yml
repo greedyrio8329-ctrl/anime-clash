@@ -28,6 +28,7 @@ jobs:
   browser:
     name: Browser smoke test
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     needs: verify
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +61,10 @@ jobs:
         env:
           SMOKE_URL: http://127.0.0.1:4173/
         run: npm run test:e2e:layout
+      - name: Cinematic and aftermath browser test
+        env:
+          SMOKE_URL: http://127.0.0.1:4173/
+        run: npm run test:e2e:aftermath
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
