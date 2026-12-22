@@ -1,0 +1,147 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #07060f; color: #f4f1ff; font-family: "Press Start 2P", monospace; overflow: hidden; }
+#stage-wrap { position: fixed; inset: 0; }
+#game { position: fixed; inset: 0; }
+#game canvas { display: block; image-rendering: pixelated; }
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#flash { position: fixed; inset: 0; background: #fff8e6; opacity: 0; pointer-events: none; mix-blend-mode: screen; }
+/* Keys panel: hidden by default; opened with H as a single strip along the bottom edge, below the fighters' feet. */
+#help { position: fixed; left: 0; right: 0; bottom: 0; display: none; flex-wrap: wrap; justify-content: center; gap: 4px 16px; font-size: 7px; line-height: 1.8; padding: 6px 130px 6px 12px; background: rgba(7, 6, 15, .85); border-top: 3px solid #000; pointer-events: none; text-shadow: 0 1px 0 #000; z-index: 5; }
+#help > div { white-space: nowrap; }
+body.show-help:not(.menu) #help { display: flex; }
+#help-hint { position: fixed; right: 12px; bottom: 12px; display: none; font: 8px 'Press Start 2P', monospace; color: #f4f1ff; background: rgba(7, 6, 15, .7); border: 2px solid #000; padding: 5px 8px; cursor: pointer; pointer-events: auto; z-index: 5; }
+body:not(.menu) #help-hint { display: block; }
+#help-hint:focus-visible { outline: 2px solid #ffd66b; outline-offset: 2px; }
+#help kbd { background: #1d1a33; border: 1px solid #4c4880; padding: 1px 4px; border-radius: 3px; }
+
+.hud-top { position: absolute; left: 0; right: 0; top: 0; display: grid; grid-template-columns: 1fr auto 1fr; gap: 16px; padding: 14px 18px; }
+.side { display: grid; gap: 6px; }
+.side.right { justify-items: end; }
+.name { font-size: 11px; text-shadow: 0 2px 0 #000; }
+.bar { position: relative; height: 16px; width: min(360px, 38vw); background: #1a1530; border: 3px solid #000; }
+.bar .ghost, .bar .hp { position: absolute; left: 0; top: 0; bottom: 0; }
+.bar .ghost { background: #fff; opacity: .7; transition: width .6s linear; }
+.bar .hp { background: linear-gradient(#ffd66b, #e0573a); transition: width .08s linear; }
+.side.right .bar .hp { background: linear-gradient(#8fe7ff, #3a6bd1); }
+.meter { height: 8px; width: min(360px, 38vw); background: #1a1530; border: 2px solid #000; }
+.meter .fill { height: 100%; width: 0; background: #ffd66b; }
+.meter .fill.full { background: #ff7ab4; animation: pulse .4s steps(2) infinite; }
+.mech { font-size: 8px; opacity: .85; }
+.rounds { display: flex; gap: 6px; }
+.rounds i { width: 10px; height: 10px; border: 2px solid #000; background: #2b2550; display: block; }
+.rounds i.won { background: #ffd66b; }
+.clock { align-self: start; background: #0c0a1a; border: 3px solid #000; padding: 6px 12px; font-size: 18px; }
+.banner { position: absolute; left: 0; right: 0; top: 36%; text-align: center; font-size: 28px; text-shadow: 0 4px 0 #000, 0 0 16px #ffb0d0; letter-spacing: 2px; }
+@keyframes pulse { 50% { filter: brightness(1.4); } }
+
+#app { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(7, 6, 15, .86); }
+#app[hidden] { display: none; }
+.title { text-align: center; display: grid; gap: 18px; }
+.title h1 { font-size: 40px; margin: 0; letter-spacing: 3px; text-shadow: 0 5px 0 #000, 0 0 24px #ff7ab4; }
+.title .sub, .title .hint { font-size: 10px; opacity: .8; margin: 0; }
+.picks { display: flex; gap: 22px; justify-content: center; }
+.title { text-align: center; display: grid; gap: 18px; }
+.title h1 { font-size: 40px; margin: 0; letter-spacing: 3px; text-shadow: 0 5px 0 #000, 0 0 24px #ff7ab4; }
+.title .sub, .title .hint { font-size: 10px; opacity: .8; margin: 0; }
+
+/* Character select */
+.select { width: min(1480px, 98vw); height: min(860px, 96vh); display: grid; grid-template-rows: auto 1fr auto auto; gap: 14px; padding: 18px 22px; background: linear-gradient(#15112b, #0b0a18); border: 4px solid #000; box-shadow: 8px 8px 0 #000; font-size: 9px; }
+.sel-head h2 { margin: 0 0 10px; font-size: 14px; letter-spacing: 2px; text-shadow: 0 3px 0 #000; }
+.versus { display: flex; align-items: center; gap: 16px; font-size: 11px; }
+.versus span { padding: 6px 10px; border: 3px solid #000; background: #1d1a33; opacity: .55; }
+.versus span.active { opacity: 1; background: #3a2f63; box-shadow: 0 0 0 2px #ffd66b; }
+.versus i { font-style: normal; color: #ff7ab4; }
+.sel-body { display: grid; grid-template-columns: 1fr minmax(420px, 520px); gap: 18px; min-height: 0; }
+.sel-grid { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 14px; align-content: start; overflow: auto; padding: 4px; }
+.card { all: unset; box-sizing: border-box; cursor: pointer; display: grid; justify-items: center; gap: 6px; padding: 10px 8px 12px; background: #15122a; border: 4px solid #000; box-shadow: inset 0 0 0 3px var(--c), 5px 5px 0 #000; text-align: center; transition: transform .12s steps(3); position: relative; }
+.card:hover, .card:focus-visible, .card.focus { transform: translate(-3px, -3px); box-shadow: inset 0 0 0 3px var(--c), 0 0 0 3px #ffd66b, 8px 8px 0 #000; }
+.card.chosen::after { content: 'P1 / CPU'; position: absolute; top: 6px; right: 6px; font-size: 7px; background: #ffd66b; color: #000; padding: 3px 4px; }
+.card[aria-disabled="true"] { opacity: .45; filter: grayscale(.8); cursor: not-allowed; }
+.card.random { --c: #9a94c8; }
+.card.locked { border-style: dashed; }
+.card .portrait { width: 100%; max-width: 180px; height: auto; aspect-ratio: 180 / 190; image-rendering: pixelated; background: #0c0a1a; border: 2px solid #000; }
+.card b { font-size: 12px; color: var(--c, #fff); }
+.card .src { font-size: 7px; opacity: .85; color: #ffd66b; }
+.card em { font-style: normal; font-size: 7px; opacity: .7; }
+.card .lock { font-size: 7px; color: #ff9b9b; }
+.sel-side { display: grid; grid-template-rows: auto 1fr; gap: 10px; min-height: 0; }
+.sel-preview { width: auto; height: min(300px, 36vh); max-width: 100%; justify-self: center; aspect-ratio: 360 / 300; image-rendering: pixelated; background: radial-gradient(#2a2250, #0b0a18); border: 4px solid #000; }
+.sel-info { overflow: auto; display: grid; gap: 10px; align-content: start; font-size: 8px; line-height: 1.7; }
+.sel-info h3 { margin: 0; font-size: 16px; color: var(--c); text-shadow: 0 2px 0 #000; }
+.sel-info h3 small { display: block; font-size: 8px; color: #f4f1ff; margin-top: 4px; }
+.sel-info .epithet { margin: 0; color: #ffd66b; }
+.sel-info .src { margin: 0; opacity: .8; }
+.sel-info .style, .sel-info .mech { margin: 0; }
+.sel-info .stats { display: grid; gap: 6px; }
+.sel-info .stats div { display: grid; grid-template-columns: 70px 1fr 44px; align-items: center; gap: 8px; }
+.sel-info .bar { height: 10px; background: #1a1530; border: 2px solid #000; }
+.sel-info .bar i { display: block; height: 100%; background: linear-gradient(#ffd66b, #e0573a); }
+.sel-info .guide { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.sel-info .guide li { display: grid; grid-template-columns: 90px 120px 1fr; gap: 6px; align-items: baseline; }
+.sel-info kbd { background: #1d1a33; border: 1px solid #4c4880; padding: 1px 4px; border-radius: 3px; font-family: inherit; }
+.sel-info .lock { color: #ff9b9b; margin: 0; }
+.sel-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.team h3 { margin: 0 0 8px; font-size: 8px; opacity: .85; }
+.team .slots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.slot { height: 44px; display: grid; place-items: center; background: #0f0c20; border: 3px dashed #3a3360; font-size: 7px; text-align: center; padding: 4px; }
+.slot.filled { border-style: solid; border-color: #000; box-shadow: inset 0 0 0 2px var(--c); }
+.slot.pending { border-color: #ffd66b; animation: pulse .8s steps(2) infinite; }
+.slot span { opacity: .5; }
+.sel-keys { margin: 0; font-size: 7px; opacity: .6; text-align: center; }
+
+body.menu #help { display: none; }
+
+/* Team battles: per-fighter health rows in the HUD, size buttons on the select screen. */
+.members { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.mem { display: flex; align-items: center; gap: 8px; font-size: 7px; }
+.side.right .mem { flex-direction: row-reverse; }
+.mem .mname { width: 88px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--c); }
+.mem .mbar { display: block; width: 110px; height: 6px; background: #1a1530; border: 2px solid #000; }
+.mem .mhp { display: block; height: 100%; width: 100%; background: #f4f1ff; transition: width .08s linear; }
+.mem.primary .mname { color: #ffe36b; }
+.mem.ko { opacity: .35; }
+.sizes { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.size { font: 7px "Press Start 2P", monospace; width: 22px; height: 22px; padding: 0; background: #0f0c20; color: #f4f1ff; border: 2px solid #3a3360; cursor: pointer; }
+.size.on { border-color: #ffd66b; background: #2a2150; }
+.size:focus-visible { outline: 2px solid #ffd66b; outline-offset: 2px; }
+
+/* Battlefield HUD (Milestone 3.1): readable team labels, no clipping, responsive at smaller viewports. */
+.hud-top { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; padding: 12px 16px; }
+.side { min-width: 0; align-content: start; }
+.side.right { justify-items: end; }
+.name { display: inline-block; justify-self: start; max-width: 100%; padding: 3px 6px; background: rgba(7, 6, 15, .78); border: 2px solid #000; font-size: 10px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side.right .name { justify-self: end; }
+.bar, .meter { max-width: 100%; }
+.bar { width: min(360px, 100%); }
+.meter { width: min(360px, 100%); }
+.clock { z-index: 1; }
+.members { max-width: 100%; }
+.mem { min-width: 0; }
+.mem .mname { flex: 0 1 auto; min-width: 0; max-width: 100px; }
+.mem .mbar { flex: 1 1 60px; min-width: 40px; max-width: 110px; }
+.mem .mhp { background: var(--c, #f4f1ff); }
+.mem.primary .mhp { box-shadow: inset 0 -2px 0 #ffe36b; }
+.mem.primary .mname::before { content: '\25B6 '; color: #ffe36b; }
+.side.right .mem.primary .mname::before { content: none; }
+.side.right .mem.primary .mname::after { content: ' \25C0'; color: #ffe36b; }
+
+/* Narrower windows: shrink labels and bars first, then drop the per-fighter names to a short form. */
+@media (max-width: 1280px) {
+  .name { font-size: 8px; }
+  .bar, .meter { width: min(260px, 100%); }
+  .mem { font-size: 6px; gap: 5px; }
+  .mem .mname { max-width: 64px; }
+  .mem .mbar { max-width: 80px; }
+  .clock { font-size: 14px; padding: 4px 8px; }
+}
+@media (max-width: 960px) {
+  .mem .mname { max-width: 44px; }
+  .mem .mbar { max-width: 56px; }
+  .members { gap: 3px; }
+  .banner { font-size: 20px; }
+}
+@media (max-height: 640px) {
+  .hud-top { padding: 6px 10px; }
+  .members { gap: 2px; }
+}

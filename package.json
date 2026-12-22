@@ -1,0 +1,46 @@
+{
+  "name": "anime-clash",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ANIME CLASH - a 2.5D pixel-art team fighting game for the browser.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "assets": "tsx tools/bake/index.ts",
+    "assets:force": "tsx tools/bake/index.ts --force",
+    "assets:sheet": "tsx tools/bake/contactSheet.ts",
+    "predev": "npm run assets",
+    "dev": "vite",
+    "prebuild": "npm run assets && npm run typecheck",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run assets",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "tsx tests/e2e/smoke.ts",
+    "test:e2e:team": "tsx tests/e2e/team.ts",
+    "test:e2e:aftermath": "tsx tests/e2e/aftermath.ts",
+    "test:e2e:roster": "tsx tests/e2e/roster.ts",
+    "test:e2e:layout": "tsx tests/e2e/layout.ts",
+    "test:e2e:perf": "tsx tests/e2e/perf.ts",
+    "bench": "tsx tests/bench/sim.bench.ts"
+  },
+  "dependencies": {
+    "@fontsource/press-start-2p": "^5.3.1",
+    "@fontsource/silkscreen": "^5.3.1",
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pngjs": "^6.0.5",
+    "playwright-core": "^1.66.1",
+    "pngjs": "^7.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
